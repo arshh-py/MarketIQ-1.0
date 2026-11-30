@@ -70,6 +70,36 @@ def test_public_demo_gate_fails_closed_and_accepts_correct_password(client, monk
     assert client.get("/api/health", auth=("marketiq", "test-secret")).status_code == 200
 
 
+def test_product_places_maps_valid_coordinates_and_never_exposes_provider_secrets(client, monkeypatch):
+    monkeypatch.setenv("SCRAPINGDOG_API_KEY", "private-test-key")
+    payload = {"search_results": [
+        {"title": "Example Hotel", "address": "Jaipur", "type": "Hotel", "gps_coordinates": {"latitude": 26.9, "longitude": 75.8}, "place_id": "example-id", "photos_link": "https://provider.example/?api_key=private-test-key"},
+        {"title": "Example Hotel", "address": "Jaipur", "gps_coordinates": {"latitude": 26.9, "longitude": 75.8}, "place_id": "example-id"},
+        {"title": "Missing Coordinates", "gps_coordinates": {}},
+        {"title": "Invalid Coordinates", "gps_coordinates": {"latitude": 91, "longitude": 75}},
+    ]}
+    with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=httpx.Response(200, json=payload))) as fetch:
+        response = client.post("/api/product-places", json={"product": "solar panels", "location": "Jaipur", "place_type": "hotels", "country": "IN"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["query"] == "hotels in Jaipur"
+    assert len(data["places"]) == 1
+    assert data["places"][0]["latitude"] == 26.9
+    assert "google.com/maps/search/" in data["places"][0]["maps_url"]
+    assert "private-test-key" not in response.text
+    assert "demand" in data["note"].lower()
+    assert fetch.await_args.kwargs["params"]["query"] == "hotels in Jaipur"
+
+
+def test_product_places_reports_provider_errors_without_key(client, monkeypatch):
+    monkeypatch.setenv("SCRAPINGDOG_API_KEY", "private-test-key")
+    with patch("httpx.AsyncClient.get", new=AsyncMock(return_value=httpx.Response(429))):
+        response = client.post("/api/product-places", json={"product": "solar", "location": "Jaipur"})
+    assert response.status_code == 502
+    assert "429" in response.json()["detail"]
+    assert "private-test-key" not in response.text
+
+
 def test_scrapingdog_ai_extracts_assistant_response():
     payload = {"conversation": [{"role": "user", "content": "question"},
                                 {"role": "assistant", "content": [{"type": "paragraph", "text": "Result"}, {"type": "numbered_list", "items": ["One", "Two"]}]}]}

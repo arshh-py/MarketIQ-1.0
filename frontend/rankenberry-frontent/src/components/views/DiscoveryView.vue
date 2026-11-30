@@ -204,6 +204,7 @@
         </details>
       </div>
     </div>
+    <ProductPlacesMap :initial-product="form.search_terms" :initial-location="form.location" />
   </div>
 </template>
 
@@ -211,6 +212,7 @@
 import { ref, onMounted } from 'vue'
 import { useMarketIQStore } from '../../stores/marketiq'
 import DemoBanner from '../marketiq/DemoBanner.vue'
+import ProductPlacesMap from '../marketiq/ProductPlacesMap.vue'
 
 const store = useMarketIQStore()
 const industryPicks = [

@@ -75,6 +75,7 @@ from models import (
     TagCreate,
 )
 from routers import analytics_router, discovery_router, settings_jobs_router
+from routers.product_places import router as product_places_router
 from services import fetch_search_volume
 from services.scheduler_service import scheduler, start_scheduler, stop_scheduler
 
@@ -150,6 +151,7 @@ app.add_middleware(
 app.include_router(discovery_router)
 app.include_router(analytics_router)
 app.include_router(settings_jobs_router)
+app.include_router(product_places_router)
 
 
 # ----------------------------------------------------------------------
