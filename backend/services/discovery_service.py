@@ -34,7 +34,7 @@ AGGREGATOR_DOMAINS = {
     "google.com", "google.co.in", "scribd.com", "indiamart.com", "justdial.com", "tradeindia.com",
     "exportersindia.com", "enfsolar.com", "daviddarling.info", "flipkart.com", "amazon.in", "amazon.com",
     "tripadvisor.com", "tripadvisor.in", "zomato.com", "eazydiner.com", "yelp.com", "latlong.net",
-    "booking.com", "trivago.in", "99acres.com", "housing.com", "magicbricks.com", "wellfound.com",
+    "booking.com", "trivago.in", "99acres.com", "housing.com", "magicbricks.com", "wellfound.com", "practo.com",
     "naukri.com", "indeed.com", "builtin.com", "ambitionbox.com", "indialistingportal.com", "ibphub.com",
 }
 
@@ -464,7 +464,7 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
                     evidence = (item.get("title", "") + " " + snippet + " " + (domain or "")).lower()
                     if terms and not all(word in evidence for word in terms):
                         continue
-                    if not is_local and serp_res.get("local_results") and terms:
+                    if not is_local and terms:
                         # Articles and delivery sites frequently mention a
                         # brand but aren't the brand's own website.
                         compact_domain = re.sub(r"[^a-z0-9]", "", domain or "")
@@ -737,7 +737,8 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
         finally:
             conn.close()
 
-    businesses = get_businesses(industry_id=industry["id"], location_id=location["id"])
+    businesses = get_businesses(industry_id=industry["id"], location_id=location["id"],
+                                business_ids=discovered_ids, limit=max(len(discovered_ids), 1))
     return {
         "industry": industry,
         "location": location,
@@ -912,7 +913,10 @@ def get_businesses(
     location_id: Optional[int] = None,
     search: Optional[str] = None,
     limit: int = 100,
+    business_ids: Optional[List[int]] = None,
 ) -> List[Dict[str, Any]]:
+    if business_ids is not None and not business_ids:
+        return []
     conn = get_db_connection()
     try:
         query = """
@@ -927,6 +931,9 @@ def get_businesses(
             WHERE 1=1
         """
         params: List[Any] = []
+        if business_ids is not None:
+            query += " AND b.id IN (" + ",".join("?" for _ in business_ids) + ")"
+            params.extend(business_ids)
         if industry_id:
             query += " AND b.industry_id = ?"
             params.append(industry_id)

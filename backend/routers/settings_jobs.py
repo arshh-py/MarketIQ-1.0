@@ -32,7 +32,7 @@ def _device_status():
     with get_db_connection() as conn:
         last_collection = conn.execute("SELECT MAX(completed_at) FROM collection_jobs WHERE status = 'completed' AND is_demo = 0 AND job_type IN ('discovery', 'snapshot_refresh')").fetchone()[0]
     return {
-        "device_name": board_model if is_pi else "Local Development Device",
+        "device_name": board_model if is_pi else "Current backend host",
         "mode": "raspberry_pi" if is_pi else "local_development",
         "connection_status": "Online",
         "last_heartbeat": utc_now_iso(),

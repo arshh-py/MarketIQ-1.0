@@ -425,9 +425,22 @@ def test_layer4_research_openalex_reconstruction_and_error_handling(client):
     # Simulated research API failure returns 502 and never fabricates papers
     from services.research_service import ResearchProviderError
 
-    with patch("services.research_service._search_openalex", new=AsyncMock(side_effect=ResearchProviderError("OpenAlex timeout"))):
+    with patch("services.research_service._search_openalex", new=AsyncMock(side_effect=ResearchProviderError("OpenAlex timeout"))), patch("services.research_service._search_crossref", new=AsyncMock(side_effect=ResearchProviderError("Crossref unavailable"))):
         err_res = client.post(f"/api/businesses/{bid}/research-intelligence", json={})
         assert err_res.status_code == 502
+
+    fallback_paper = {**mock_papers[0], "external_id": "10.1000/fallback", "source_api": "crossref"}
+    with patch("services.research_service._search_openalex", new=AsyncMock(side_effect=ResearchProviderError("OpenAlex HTTP 429"))), patch("services.research_service._search_crossref", new=AsyncMock(return_value=[fallback_paper])):
+        response = client.post(f"/api/businesses/{bid}/research-intelligence", json={})
+    assert response.status_code == 200
+    assert response.json()["provider"] == "crossref"
+    assert response.json()["findings"][0]["source_api"] == "crossref"
+    assert "Crossref" in response.json()["warning"]
+
+    with patch("services.research_service._search_openalex", new=AsyncMock(return_value=[])):
+        empty = client.post(f"/api/businesses/{bid}/research-intelligence", json={}).json()
+    assert empty["papers_found"] == 0
+    assert len(empty["findings"]) == 1
 
 
 def test_invalid_live_serp_api_response_logs_failed_job(client, monkeypatch):
@@ -447,6 +460,30 @@ def test_invalid_live_serp_api_response_logs_failed_job(client, monkeypatch):
     jobs = client.get("/api/jobs", params={"status": "failed"}).json()
     assert len(jobs) >= 1
     assert "Invalid JSON from SpaceSERP" in jobs[0]["error_message"]
+
+
+def test_partial_discovery_failure_preserves_successful_empty_search(client, monkeypatch):
+    from services.serp_provider import SerpProviderError
+    monkeypatch.setenv("DEMO_MODE", "false")
+    empty = {"provider": "scrapingdog", "is_demo": False, "organic_results": []}
+    with patch("services.discovery_service.execute_serp_search", new=AsyncMock(side_effect=[SerpProviderError("provider temporarily unavailable"), empty])):
+        response = client.post("/api/discover", json={"industry": "Solar Energy", "location": "Jaipur", "max_queries": 2})
+    assert response.status_code == 200
+    assert response.json()["businesses"] == []
+    assert len(response.json()["collection_job_ids"]) == 1
+    assert "provider temporarily unavailable" in response.json()["errors"][0]
+
+
+def test_discovery_returns_all_matches_even_above_listing_limit(client, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "false")
+    payload = {"provider": "scrapingdog", "is_demo": False, "organic_results": [
+        {"title": f"Solar Brand {i} Manufacturer", "link": f"https://solarbrand{i}.example", "description": "Solar panel manufacturer", "position": i + 1}
+        for i in range(101)
+    ]}
+    with patch("services.discovery_service.execute_serp_search", new=AsyncMock(return_value=payload)):
+        response = client.post("/api/discover", json={"industry": "Solar Energy", "location": "Jaipur", "max_queries": 1})
+    assert response.status_code == 200
+    assert len(response.json()["businesses"]) == 101
 
 
 def test_settings_schedules_and_legacy_rankenberry_compatibility(client):

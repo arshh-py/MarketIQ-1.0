@@ -2,9 +2,9 @@
   <div>
     <div class="mq-device-hero mb-5">
       <div>
-        <span class="mq-badge mq-badge-info">EDGE COLLECTION DEVICE</span>
-        <h1 class="title is-3 mt-3 mb-2">Raspberry Pi powers MarketIQ</h1>
-        <p class="subtitle is-6 mb-0">A low-power, always-on node for scheduled SERP collection and local evidence storage.</p>
+        <span class="mq-badge mq-badge-info">HARDWARE REFERENCE</span>
+        <h1 class="title is-3 mt-3 mb-2">Raspberry Pi integration concept</h1>
+        <p class="subtitle is-6 mb-0">A future edge node could run scheduled collection and store evidence locally. It is not connected to this deployment.</p>
         <div class="buttons mt-4"><router-link to="/discover" class="button is-primary">Explore a market →</router-link><router-link to="/history" class="button is-light">Set up collection</router-link></div>
       </div>
       <div class="mq-device-art">
@@ -22,7 +22,7 @@
             <div class="is-flex is-justify-content-space-between is-align-items-start is-flex-wrap-wrap" style="gap: 1rem;">
               <div>
                 <h2 class="title is-5 mb-1">{{ device.device_name }}</h2>
-                <p class="is-size-7 has-text-grey mb-3">{{ device.mode === 'local_development' ? 'Local Development Device mode — deploy to a Pi to report edge-host telemetry.' : 'Raspberry Pi host telemetry' }}</p>
+                <p class="is-size-7 has-text-grey mb-3">{{ device.mode === 'local_development' ? 'Current backend host telemetry; no connected Pi is detected.' : 'Backend is running on a Raspberry Pi.' }}</p>
                 <span class="mq-badge mq-badge-live">{{ device.connection_status }}</span>
               </div>
               <div class="has-text-right">
@@ -45,7 +45,7 @@
         </div>
         <div class="column is-5">
           <div class="mq-card" style="height:100%">
-            <h2 class="title is-5">How Raspberry Pi powers MarketIQ</h2>
+            <h2 class="title is-5">Proposed Pi workflow</h2>
             <ol class="mq-flow-list">
               <li>Periodically collects SERP data through the configured API.</li>
               <li>Stores timestamped observations locally.</li>
@@ -56,7 +56,7 @@
         </div>
         <div class="column is-12">
           <div class="mq-card">
-            <h2 class="title is-5">Data flow</h2>
+            <h2 class="title is-5">Proposed data flow</h2>
             <div class="mq-architecture">
               <span>Search Engine<br>/ Scrapingdog API</span><b>↓</b><span>Raspberry Pi<br>Zero 2 W</span><b>↓</b><span>MarketIQ<br>Backend</span><b>↓</b><span>Local<br>Database</span><b>↓</b><span>Analytics + AI<br>+ Research</span><b>↓</b><span>Web<br>Dashboard</span>
             </div>

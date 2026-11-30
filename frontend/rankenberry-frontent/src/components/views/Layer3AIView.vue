@@ -17,19 +17,21 @@
           />
         </div>
         <div class="column is-3">
-          <button type="submit" class="button is-primary is-fullwidth" :class="{ 'is-loading': generating }">
+          <button type="submit" class="button is-primary is-fullwidth" :disabled="generating" :class="{ 'is-loading': generating }">
             Generate AI Intelligence
           </button>
         </div>
       </form>
     </div>
 
+    <div v-if="generating" class="notification is-info is-light" role="status">Generating the AI report from live sources. This can take up to 90 seconds.</div>
+
     <div v-if="loading" class="notification is-info is-light">Loading AI intelligence reports...</div>
     <div v-else-if="error" class="notification is-danger is-light">{{ error }}</div>
 
     <div v-else-if="!analyses.length" class="mq-empty">
       <p class="mb-3">No AI intelligence report generated yet for this business.</p>
-      <button @click="runAnalysis" class="button is-primary" :class="{ 'is-loading': generating }">
+      <button @click="runAnalysis" class="button is-primary" :disabled="generating" :class="{ 'is-loading': generating }">
         Generate Evidence-Based Report
       </button>
     </div>
@@ -157,6 +159,9 @@ const load = async () => {
     await store.fetchBusinessProfile(targetId)
     analyses.value = await store.fetchAIAnalyses(targetId)
     selectedIndex.value = 0
+    if (!analyses.value.length && String(store.selectedBusiness?.id) === String(targetId)) {
+      await runAnalysis(targetId)
+    }
   } catch (err) {
     error.value = err.response?.data?.detail || err.message
   } finally {
@@ -164,14 +169,18 @@ const load = async () => {
   }
 }
 
-const runAnalysis = async () => {
-  if (!store.selectedBusiness?.id) return
+const runAnalysis = async (businessId = store.selectedBusiness?.id) => {
+  // Click events can also invoke this handler directly.
+  if (typeof businessId !== 'string' && typeof businessId !== 'number') businessId = store.selectedBusiness?.id
+  if (!businessId) return
   generating.value = true
   error.value = null
   try {
-    const created = await store.generateAIAnalysis(store.selectedBusiness.id, focusQuestion.value || null)
-    analyses.value = [created, ...analyses.value]
-    selectedIndex.value = 0
+    const created = await store.generateAIAnalysis(businessId, focusQuestion.value || null)
+    if (String(store.selectedBusiness?.id) === String(businessId)) {
+      analyses.value = [created, ...analyses.value]
+      selectedIndex.value = 0
+    }
   } catch (err) {
     error.value = err.response?.data?.detail || err.message
   } finally {

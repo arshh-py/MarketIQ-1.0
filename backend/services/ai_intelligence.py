@@ -325,7 +325,10 @@ async def _call_external_llm(ctx: Dict[str, Any]) -> Dict[str, Any]:
                        "reviews": ctx["reviews"][:2], "competitor_comparison": ctx["competitor_comparison"][:3],
                        "outliers": ctx["outliers"][:3]}
             prompt = ("Analyze the market position, competitors, strengths, risks and opportunities of the following brand. "
-                      "Distinguish supplied observations from external claims; cite sources and do not invent prices or ratings. "
+                      "Distinguish supplied observations from external claims and cite sources. "
+                      "Missing observations do not mean zero visibility, no reviews, zero market share, or that the business is new. "
+                      "Do not infer a physical location, operations, ownership, prices, ratings, or market share without evidence; "
+                      "treat the provided business name as an unverified search candidate and state uncertainty. "
                       "Evidence: " + json.dumps(compact, ensure_ascii=True, separators=(",", ":")))
             try:
                 country = (ctx.get("business", {}).get("country_code") or "in").lower()
