@@ -539,6 +539,12 @@ def init_db(db_path: Optional[str] = None) -> None:
             (code, name, stype, purl, is_demo, status, now),
         )
 
+    # Seed default user for legacy Rankenberry compatibility if absent
+    c.execute(
+        "INSERT OR IGNORE INTO users (id, username, email, created_at) VALUES (1, 'default_user', 'admin@marketiq.local', ?)",
+        (now,),
+    )
+
     conn.commit()
     conn.close()
 

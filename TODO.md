@@ -1,49 +1,25 @@
-# TODO
+# MarketIQ Roadmap & Implementation Status
 
-## High Priority
+## Fully Implemented & Tested
+- [x] Multi-industry and multi-location SERP business discovery engine
+- [x] Automated search query generation & expansion
+- [x] Intelligent entity deduplication across domains and fuzzy business names
+- [x] Pluggable SERP providers (SpaceSERP, Serper.dev, SerpApi, and Demo Simulator)
+- [x] SQLite database schema with indexes and WAL mode
+- [x] Layer 1: Basic Business Analytics (Rank, visibility index 0-100, observed prices, reviews, competitor comparison)
+- [x] Missing data transparency (No fabrication of unobserved prices or ratings)
+- [x] Layer 2: Statistical Analytics (SMA moving averages, growth %, Z-score/IQR outlier detection, reliable price history)
+- [x] Layer 3: AI Intelligence (Verified facts, statistical findings, AI interpretations, predictions, demo deterministic engine)
+- [x] Layer 4: Research Intelligence (OpenAlex & Semantic Scholar empirical paper search, abstract reconstruction, citations)
+- [x] Persistent background collection scheduling via APScheduler
+- [x] Audit trail and failed collection job recovery / error logging
+- [x] Unified single-process production serving (FastAPI serving pre-built Vue static bundle)
+- [x] Backwards compatibility with original Rankenberry SEO Rank Tracker routes and tables
+- [x] Raspberry Pi Zero 2 W deployment configuration, service unit, and resource constraints guide
 
-- [ ] Add error handling for API requests
-- [x] Implement pagination for large data sets
-- [x] Keyword tagging system
-- [x] Graphing of SERP data for individual keywords
-- [ ] Graphing of SERP data for tags/projects
-- [x] Share of voice view for tags/projects
-- [x] Google Search Console Integration
-- [ ] 7 day rolling averages
-- [x] Conversion estimates based on 1st party data if rank changes
-- [ ] Alignment with algorithm changes
-- [ ] Outlier detection
-- [ ] Funnel type labeling and estimation
-- [ ] Keyword click and rank forecasting
-- [ ] Automatic intent matching and clustering
-- [x] System for scheduling like cron
-- [x] Search Volume data added to keywords
-- [x] Calendar based filtering
-- [ ] API key management for rankemberry external APIs
-- [ ] Support for other SERP APIs
-- [ ] Support for other search volume apis
-
-## Medium Priority
-
-- [ ] Optimize API call speed. It seems pretty slow.
-- [ ] API key management for rankemberry external APIs
-- [ ] Support for other SERP APIs
-- [ ] User management and authentication
-
-## Low Priority
-
-- [ ] Optimize database queries for better performance
-- [ ] Add export functionality for reports
-- [ ] UI for API key
-- [ ] Toggle to turn on/off search volume data
-
-## Completed
-
-- [x] Set up basic project structure
-- [x] Implement SERP data fetching
-- [x] Create basic UI for adding projects and keywords
-
-## Future Ideas
-
-- Support for other SERP APIs
-- Support for alternative databases
+## Current Limitations & Future Enhancements
+- [ ] Export functionality for full analytical reports (PDF / CSV)
+- [ ] Automated headless browser rendering for deeper on-page pricing scraping (optional sidecar for x86_64 servers)
+- [ ] Multi-user team role-based access control (RBAC)
+- [ ] Additional scholarly graph connectors (CrossRef, PubMed, arXiv)
+- [ ] Webhook notifications (Slack / Discord / Email) for sudden rank or competitor shifts
