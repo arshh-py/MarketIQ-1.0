@@ -64,25 +64,25 @@
         </a>
       </div>
 
-      <p v-if="f.abstract" class="is-size-7 mb-3" style="color: #334155;">
+      <p v-if="f.abstract" class="is-size-7 mb-3">
         <strong>Abstract:</strong> {{ f.abstract }}
       </p>
 
       <div class="columns is-size-7">
         <div class="column is-4">
-          <div class="p-3" style="background: #f8fafc; border-radius: 8px;">
+          <div class="p-3 mq-research-note">
             <strong>Extracted Finding</strong>
             <p class="mt-1">{{ f.extracted_finding }}</p>
           </div>
         </div>
         <div class="column is-4">
-          <div class="p-3" style="background: #fffbeb; border-radius: 8px;">
+          <div class="p-3 mq-research-note">
             <strong>Comparison with MarketIQ Observations</strong>
             <p class="mt-1">{{ f.marketiq_comparison }}</p>
           </div>
         </div>
         <div class="column is-4">
-          <div class="p-3" style="background: #ecfdf5; border-radius: 8px;">
+          <div class="p-3 mq-research-note">
             <strong>Evidence-Backed Recommendation</strong>
             <p class="mt-1">{{ f.evidence_recommendation }}</p>
           </div>

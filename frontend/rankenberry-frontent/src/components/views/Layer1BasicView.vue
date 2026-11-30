@@ -68,9 +68,9 @@
               <tbody>
                 <tr v-for="r in data.serp_rankings" :key="r.id">
                   <td>{{ r.query }}</td>
-                  <td><strong>{{ r.rank_position ? `#${r.rank_position}` : 'Unranked' }}</strong></td>
-                  <td>{{ r.visibility_score }}/100</td>
-                  <td>{{ formatDate(r.observed_at) }}</td>
+                  <td><strong>{{ r.rank_position ? `#${r.rank_position}` : (r.visibility_score === null ? 'Data unavailable' : 'Not found') }}</strong></td>
+                  <td>{{ r.visibility_score !== null ? `${r.visibility_score}/100` : 'Data unavailable' }}</td>
+                  <td><a v-if="r.url" :href="r.url" target="_blank" rel="noopener noreferrer">{{ formatDate(r.observed_at) }} ↗</a><span v-else>{{ formatDate(r.observed_at) }}</span></td>
                 </tr>
               </tbody>
             </table>
@@ -97,7 +97,7 @@
                 <tr v-for="p in data.prices" :key="p.id">
                   <td>{{ p.item_name }}</td>
                   <td><strong>{{ p.currency }} {{ p.price_amount }}</strong></td>
-                  <td>{{ p.source_name }}</td>
+                  <td><a v-if="p.source_url" :href="p.source_url" target="_blank" rel="noopener noreferrer">{{ p.source_name }} ↗</a><span v-else>{{ p.source_name }}</span></td>
                   <td>{{ formatDate(p.observed_at) }}</td>
                 </tr>
               </tbody>
@@ -109,6 +109,7 @@
         <div class="column is-12">
           <div class="mq-card">
             <h3 class="title is-5 mb-3">Peer &amp; Competitor Comparison ({{ data.business.industry_name }} · {{ data.business.location_name }})</h3>
+            <p v-if="data.comparison_query" class="is-size-7 has-text-grey mb-3">Latest observations for the same query: {{ data.comparison_query }}. A dash means that peer has no observation for this query.</p>
             <div v-if="!data.competitor_comparison.length" class="mq-empty">
               No peer businesses in this industry and location yet.
             </div>
@@ -119,8 +120,8 @@
                   <thead>
                     <tr>
                       <th>Competitor</th>
-                      <th>Avg Rank</th>
-                      <th>Avg Visibility</th>
+                      <th>{{ data.comparison_query ? 'Query rank' : 'Avg rank' }}</th>
+                      <th>{{ data.comparison_query ? 'Query visibility' : 'Avg visibility' }}</th>
                       <th>Avg Price</th>
                       <th>Target vs Peer Price %</th>
                       <th>Rating</th>
@@ -173,7 +174,7 @@ const renderChart = () => {
   if (!compChart.value || !data.value?.competitor_comparison?.length) return
   const peers = data.value.competitor_comparison.slice(0, 6)
   const names = [data.value.business.name, ...peers.map((p) => p.name)]
-  const vis = [data.value.metrics.average_visibility || 0, ...peers.map((p) => p.average_visibility || 0)]
+  const vis = [data.value.comparison_target_visibility ?? null, ...peers.map((p) => p.average_visibility ?? null)]
   Plotly.newPlot(
     compChart.value,
     [
@@ -186,6 +187,7 @@ const renderChart = () => {
     ],
     {
       title: 'Search Visibility Comparison (0-100)',
+      paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', font: { color: '#bac7dd' },
       margin: { t: 40, r: 20, b: 60, l: 45 },
       yaxis: { range: [0, 105] },
       autosize: true,
@@ -206,12 +208,12 @@ const load = async () => {
     }
     await store.fetchBusinessProfile(targetId)
     data.value = await store.fetchBasicAnalytics(targetId)
-    await nextTick()
-    renderChart()
   } catch (err) {
     error.value = err.response?.data?.detail || err.message
   } finally {
     loading.value = false
+    await nextTick()
+    renderChart()
   }
 }
 

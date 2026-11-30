@@ -63,7 +63,7 @@ Layer 1: Basic Analytics    Layer 2: Statistical Analytics    Layer 3: AI Intell
 3. **Layer 3 — AI Business Intelligence:**
    - Structured JSON outputs strictly separated into **Verified Facts** (with observation IDs), **Statistical Findings**, **AI Interpretations**, and **Uncertain Predictions**.
    - Pluggable external LLM support (Gemini, OpenAI-compatible, Anthropic, Ollama).
-   - Built-in **Deterministic Evidence Analyzer** fallback when no external LLM API key is present.
+   - Requires a configured external LLM key; the UI clearly reports unavailable analysis rather than simulating a live request.
 4. **Layer 4 — Research Intelligence:**
    - Integrates with OpenAlex and Semantic Scholar APIs to retrieve peer-reviewed empirical papers.
    - Full citation generation with DOIs, author lists, and reconstructed inverted-index abstracts.
@@ -122,13 +122,15 @@ Create a `.env` file in the root or `backend/` directory (refer to `.env.example
 DATABASE_URL=sqlite:///./marketiq.db
 DEMO_MODE=true
 
-# SERP Providers (Leave blank for Demo Simulator)
+# SERP Providers (Scrapingdog is the primary live provider)
+SERP_PROVIDER=scrapingdog
+SCRAPINGDOG_API_KEY=
 SPACESERP_API_KEY=
 SERPER_API_KEY=
-SERPAPI_API_KEY=
+SERPAPI_KEY=
 
-# LLM Providers (Leave blank for Demo Deterministic Analyzer)
-LLM_PROVIDER=gemini        # Options: gemini, openai, anthropic, ollama, demo_rule_engine
+# LLM Providers (required for Layer 3)
+LLM_PROVIDER=scrapingdog   # Uses SCRAPINGDOG_API_KEY; alternatives: gemini, openai, anthropic, ollama
 LLM_API_KEY=
 LLM_MODEL=gemini-2.5-flash
 
@@ -183,7 +185,7 @@ python tests/run_e2e_verification.py
 MarketIQ has been specifically audited for deployment on constrained single-board computers like the **Raspberry Pi Zero 2 W (512 MB RAM)**:
 - **Zero Heavy ML Dependencies:** Uses Python's native standard library (`statistics`, `math`) instead of pandas/scipy/scikit-learn.
 - **Single Process:** Node.js/Vite is only needed during development; the Pi serves pre-built static assets directly from FastAPI/Uvicorn.
-- **External AI Execution:** AI processing is offloaded to remote cloud APIs (or the local deterministic demo analyzer), requiring no local LLM inference on the Pi.
+- **External AI Execution:** AI processing is offloaded to remote cloud APIs, requiring no local LLM inference on the Pi.
 - Detailed step-by-step instructions, systemd service configuration, and memory cap settings are documented in [deploy/raspberry_pi/RASPBERRY_PI_DEPLOYMENT.md](file:///d:/MarketIQ-1.0/deploy/raspberry_pi/RASPBERRY_PI_DEPLOYMENT.md).
 
 ---

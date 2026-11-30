@@ -7,6 +7,8 @@ while delivering multi-industry SERP discovery and four-layer intelligence.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 import logging
 import os
@@ -26,9 +28,9 @@ import numpy as np
 import uvicorn
 from apscheduler.jobstores.base import JobLookupError
 from dateutil import parser
-from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query, Request as FastAPIRequest
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -113,6 +115,28 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+
+@app.middleware("http")
+async def demo_access_gate(request: FastAPIRequest, call_next):
+    """Optional shared-password gate for single-instance public demos."""
+    required = os.getenv("MARKETIQ_REQUIRE_AUTH", "false").strip().lower() in {"1", "true", "yes", "on"}
+    if not required:
+        return await call_next(request)
+    password = os.getenv("MARKETIQ_ACCESS_PASSWORD", "")
+    if not password:
+        return Response("Demo access password is not configured", status_code=503)
+    header = request.headers.get("authorization", "")
+    try:
+        scheme, encoded = header.split(" ", 1)
+        decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
+        username, supplied = decoded.split(":", 1)
+        authorized = scheme.lower() == "basic" and secrets.compare_digest(username.encode(), b"marketiq") and secrets.compare_digest(supplied.encode(), password.encode())
+    except (ValueError, UnicodeError, binascii.Error):
+        authorized = False
+    if not authorized:
+        return Response("Authentication required", status_code=401, headers={"WWW-Authenticate": 'Basic realm="MarketIQ demo"'})
+    return await call_next(request)
 
 app.add_middleware(
     CORSMiddleware,

@@ -118,6 +118,13 @@ def get_statistical_analytics(
         ).fetchall()
         available_queries = [r["query"] for r in q_rows]
 
+        # Positions from different searches are not a time series. Default to
+        # one query so moving averages and growth compare like with like.
+        query_counts = {q: sum(1 for row in rows if row["query"] == q) for q in available_queries}
+        effective_query = query_filter or (max(query_counts, key=query_counts.get) if query_counts else None)
+        if effective_query and not query_filter:
+            rows = [r for r in rows if r["query"] == effective_query]
+
         ranks: List[Optional[float]] = [float(r["rank_position"]) if r["rank_position"] and r["rank_position"] > 0 else None for r in rows]
         visibilities: List[Optional[float]] = [float(r["visibility_score"]) if r["visibility_score"] is not None else None for r in rows]
 
@@ -191,7 +198,8 @@ def get_statistical_analytics(
         price_sql += " ORDER BY observed_at ASC, id ASC"
         reliable_prices = [dict(r) for r in conn.execute(price_sql, tuple(price_params)).fetchall()]
 
-        price_trend_available = len(reliable_prices) >= 2
+        price_keys = {(p["item_name"], p["currency"]) for p in reliable_prices}
+        price_trend_available = len(reliable_prices) >= 2 and len(price_keys) == 1
         price_change_pct = None
         price_outliers: List[Dict[str, Any]] = []
         if price_trend_available:
@@ -205,7 +213,7 @@ def get_statistical_analytics(
             "filters": {
                 "start_date": start_date,
                 "end_date": end_date,
-                "query": query_filter,
+                "query": effective_query,
                 "available_queries": available_queries,
             },
             "snapshot_count": len(series),

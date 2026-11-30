@@ -17,7 +17,7 @@
           <label class="label is-small">Query Filter</label>
           <div class="select is-small is-fullwidth">
             <select v-model="filters.query" @change="loadStats">
-              <option value="">All Tracked Queries</option>
+              <option value="">Most observed query (default)</option>
               <option v-for="q in data?.filters?.available_queries || []" :key="q" :value="q">{{ q }}</option>
             </select>
           </div>
@@ -33,6 +33,7 @@
     <div v-else-if="error" class="notification is-danger is-light">{{ error }}</div>
 
     <template v-else-if="data">
+      <p class="is-size-7 has-text-grey mb-3">Trend shown for one query: {{ data.filters.query || 'No query available' }}. Collect more cycles to compare the same query over time.</p>
       <div class="mq-kpi-grid mb-4">
         <div class="mq-kpi-card">
           <div class="mq-kpi-label">Observations</div>
@@ -60,8 +61,8 @@
         </div>
       </div>
 
-      <div v-if="!data.series.length" class="mq-empty mb-4">
-        No historical SERP snapshots match this date range.
+      <div v-if="!data.series.length || !data.series.some(point => point.rank_position !== null || point.visibility_score !== null)" class="mq-empty mb-4">
+        No ranked SERP observations are available for this query yet. Local listings may not provide an organic rank; collect more cycles or choose a ranked query.
       </div>
       <div v-else class="columns is-multiline">
         <div class="column is-6">
@@ -165,6 +166,7 @@ const renderCharts = () => {
       ],
       {
         margin: { t: 20, r: 20, b: 50, l: 45 },
+        paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', font: { color: '#bac7dd' },
         yaxis: { title: 'Rank (1 = Best)', autorange: 'reversed' },
         autosize: true,
       },
@@ -182,6 +184,7 @@ const renderCharts = () => {
       ],
       {
         margin: { t: 20, r: 20, b: 50, l: 45 },
+        paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', font: { color: '#bac7dd' },
         yaxis: { title: 'Visibility (0-100)', range: [0, 105] },
         autosize: true,
       },
@@ -205,6 +208,7 @@ const renderCharts = () => {
       ],
       {
         margin: { t: 20, r: 20, b: 45, l: 55 },
+        paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', font: { color: '#bac7dd' },
         yaxis: { title: obs[0]?.currency || 'Price' },
         autosize: true,
       },
@@ -229,12 +233,12 @@ const loadStats = async () => {
     if (filters.value.end_date) params.end_date = filters.value.end_date
     if (filters.value.query) params.query = filters.value.query
     data.value = await store.fetchStatisticalAnalytics(targetId, params)
-    await nextTick()
-    renderCharts()
   } catch (err) {
     error.value = err.response?.data?.detail || err.message
   } finally {
     loading.value = false
+    await nextTick()
+    renderCharts()
   }
 }
 

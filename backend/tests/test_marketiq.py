@@ -15,11 +15,13 @@ Covers:
 from __future__ import annotations
 
 import json
+import asyncio
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
+import httpx
 from fastapi.testclient import TestClient
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -28,6 +30,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 import app as backend_app  # noqa: E402
 from services.research_service import reconstruct_openalex_abstract  # noqa: E402
+from services.ai_intelligence import _scrapingdog_assistant_text, _call_external_llm, AIProviderError  # noqa: E402
 
 
 @pytest.fixture()
@@ -55,6 +58,152 @@ def test_health_and_seeded_reference_data(client):
     assert len(locations) >= 10
     assert any(i["slug"] == "restaurants" for i in industries)
     assert any(l["city"] == "Jaipur" for l in locations)
+
+
+def test_public_demo_gate_fails_closed_and_accepts_correct_password(client, monkeypatch):
+    monkeypatch.setenv("MARKETIQ_REQUIRE_AUTH", "true")
+    monkeypatch.delenv("MARKETIQ_ACCESS_PASSWORD", raising=False)
+    assert client.get("/api/health").status_code == 503
+    monkeypatch.setenv("MARKETIQ_ACCESS_PASSWORD", "test-secret")
+    assert client.get("/api/health").status_code == 401
+    assert client.get("/api/health", auth=("marketiq", "wrong")).status_code == 401
+    assert client.get("/api/health", auth=("marketiq", "test-secret")).status_code == 200
+
+
+def test_scrapingdog_ai_extracts_assistant_response():
+    payload = {"conversation": [{"role": "user", "content": "question"},
+                                {"role": "assistant", "content": [{"type": "paragraph", "text": "Result"}, {"type": "numbered_list", "items": ["One", "Two"]}]}]}
+    assert _scrapingdog_assistant_text(payload) == "Result\nOne\nTwo"
+    with pytest.raises(AIProviderError):
+        _scrapingdog_assistant_text({"conversation": [{"role": "user", "content": "only prompt"}]})
+
+
+def test_scrapingdog_ai_uses_evidence_and_rejects_empty_answer(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "scrapingdog")
+    monkeypatch.setenv("SCRAPINGDOG_API_KEY", "test-key")
+    ctx = {"serp_rankings": [{"title": "Example evidence"}], "prices": [], "reviews": [], "competitor_comparison": [], "outliers": []}
+    response = httpx.Response(200, json={"text_blocks": [{"snippet": "Evidence based"}], "references": [{"title": "Source", "link": "https://example.com"}]})
+    with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=response)) as request:
+        result = asyncio.run(_call_external_llm(ctx))
+    assert result["parsed"]["ai_interpretations"][0]["interpretation"] == "Evidence based"
+    assert result["parsed"]["ai_interpretations"][0]["sources"][0]["url"] == "https://example.com"
+    assert "Example evidence" in request.await_args.kwargs["json"]["query"]
+    with patch("httpx.AsyncClient.post", new=AsyncMock(return_value=httpx.Response(200, json={"text_blocks": []}))):
+        with pytest.raises(AIProviderError, match="no answer"):
+            asyncio.run(_call_external_llm(ctx))
+
+
+def test_solar_discovery_excludes_list_pages_and_old_installers(client, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "false")
+    payload = {"provider": "scrapingdog", "is_demo": False, "organic_results": [
+        {"title": "Example Solar | Solar Panel Manufacturer", "link": "https://examplesolar.com/", "description": "Example Solar manufactures solar panels", "position": 1},
+        {"title": "Top 10 Solar Panel Manufacturers", "link": "https://directory.example/list", "description": "Solar manufacturers", "position": 2},
+        {"title": "Local Solar Installer", "link": "https://installer.example/", "description": "Solar panel installation", "position": 3},
+    ]}
+    with patch("services.discovery_service.execute_serp_search", new=AsyncMock(return_value=payload)):
+        result = client.post("/api/discover", json={"industry": "Solar Energy", "location": "Jaipur", "max_queries": 1})
+    assert result.status_code == 200
+    assert [b["domain"] for b in result.json()["businesses"]] == ["examplesolar.com"]
+    assert "manufactur" in result.json()["queries_executed"][0]
+
+
+def test_solar_custom_keyword_filters_unrelated_manufacturers(client, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "false")
+    payload = {"provider": "scrapingdog", "is_demo": False, "organic_results": [
+        {"title": "Example Solar | TOPCon Solar Panel Manufacturer", "link": "https://examplesolar.com/", "description": "Example Solar manufactures TOPCon solar panels", "position": 1},
+        {"title": "Other Solar | Solar Panel Manufacturer", "link": "https://othersolar.com/", "description": "Other Solar manufactures solar panels", "position": 2},
+    ]}
+    with patch("services.discovery_service.execute_serp_search", new=AsyncMock(return_value=payload)):
+        result = client.post("/api/discover", json={"industry": "Solar Energy", "location": "Jaipur", "search_terms": "TOPCon", "max_queries": 1})
+    assert result.status_code == 200
+    assert [b["domain"] for b in result.json()["businesses"]] == ["examplesolar.com"]
+    assert "TOPCon" in result.json()["queries_executed"][0]
+
+
+def test_brand_search_excludes_reseller_mentions(client, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "false")
+    payload = {"provider": "scrapingdog", "is_demo": False, "organic_results": [
+        {"title": "Waaree Solar Panel Manufacturer", "link": "https://waaree.example/", "description": "Waaree manufactures solar panels", "position": 1},
+        {"title": "Waaree Solar Panel Manufacturer and Products", "link": "https://reseller.example/", "description": "Waaree solar panel manufacturer products sold here", "position": 2},
+    ]}
+    with patch("services.discovery_service.execute_serp_search", new=AsyncMock(return_value=payload)):
+        result = client.post("/api/discover", json={"industry": "Solar Energy", "location": "Jaipur", "search_terms": "Waaree", "max_queries": 1})
+    assert result.status_code == 200
+    assert [b["domain"] for b in result.json()["businesses"]] == ["waaree.example"]
+
+
+def test_local_search_keeps_places_and_excludes_directories(client, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "false")
+    payload = {"provider": "scrapingdog", "is_demo": False,
+               "local_results": [{"business_name": "Example Cafe", "title": "Example Cafe", "address": "Jaipur", "rating": 4.5, "reviews_count": 100, "result_type": "local"}],
+               "organic_results": [{"title": "Best Restaurants in Jaipur - Directory", "link": "https://zomato.com/", "position": 1}]}
+    with patch("services.discovery_service.execute_serp_search", new=AsyncMock(return_value=payload)):
+        response = client.post("/api/discover", json={"industry": "restaurants", "location": "Jaipur", "max_queries": 1})
+    assert response.status_code == 200
+    brands = response.json()["businesses"]
+    assert [b["name"] for b in brands] == ["Example Cafe"]
+    assert brands[0]["latest_rank"] is None
+    assert brands[0]["latest_visibility"] is None
+    assert brands[0]["latest_rating"] == 4.5
+    basic = client.get(f"/api/businesses/{brands[0]['id']}/basic-analytics").json()
+    assert basic["metrics"]["top_10_rate_pct"] is None
+
+
+def test_repeated_discovery_records_brand_missing_from_results(client, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "false")
+    found = {"provider": "scrapingdog", "is_demo": False, "organic_results": [
+        {"title": "Example Solar | Solar Panel Manufacturer", "link": "https://examplesolar.com/", "description": "Example Solar manufactures solar panels", "position": 1},
+    ]}
+    missing = {"provider": "scrapingdog", "is_demo": False, "organic_results": [
+        {"title": "Another Solar Manufacturer", "link": "https://another.example/", "description": "Another solar manufacturer", "position": 1},
+    ]}
+    request = {"industry": "Solar Energy", "location": "Jaipur", "max_queries": 1}
+    with patch("services.discovery_service.execute_serp_search", new=AsyncMock(side_effect=[found, missing])):
+        first = client.post("/api/discover", json=request).json()
+        second = client.post("/api/discover", json=request).json()
+    brand_id = first["businesses"][0]["id"]
+    assert brand_id not in [b["id"] for b in second["businesses"]]
+    basic = client.get(f"/api/businesses/{brand_id}/basic-analytics").json()
+    assert basic["serp_rankings"][0]["rank_position"] is None
+    assert basic["serp_rankings"][0]["visibility_score"] == 0
+
+
+def test_brand_snapshot_refresh_reuses_tracked_query(client, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "false")
+    found = {"provider": "scrapingdog", "is_demo": False, "organic_results": [
+        {"title": "Example Solar | Solar Panel Manufacturer", "link": "https://examplesolar.com/", "description": "Example Solar manufactures solar panels", "position": 2},
+    ]}
+    fetch = AsyncMock(return_value=found)
+    with patch("services.discovery_service.execute_serp_search", new=fetch):
+        first = client.post("/api/discover", json={"industry": "Solar Energy", "location": "Jaipur", "max_queries": 1}).json()
+        brand_id = first["businesses"][0]["id"]
+        refreshed = client.post(f"/api/businesses/{brand_id}/collect-snapshot", json={})
+    assert refreshed.status_code == 200
+    assert refreshed.json()["query"] == first["queries_executed"][0]
+    assert refreshed.json()["rank_position"] == 2
+    assert fetch.await_args.kwargs["query"] == first["queries_executed"][0]
+
+
+def test_five_hour_schedule_records_success_and_retries_failures(client):
+    from database import get_db_connection
+    from services.scheduler_service import run_scheduled_marketiq_job
+    created = client.post("/api/marketiq-schedules", json={
+        "industry": "Solar Energy", "location": "Jaipur", "frequency": "five_hours"
+    })
+    assert created.status_code == 201
+    job_id = created.json()["id"]
+    with patch("services.scheduler_service.discover_businesses", new=AsyncMock(return_value={"errors": []})), patch("services.scheduler_service.scheduler.add_job") as next_job:
+        asyncio.run(run_scheduled_marketiq_job(job_id))
+        assert next_job.called
+    with get_db_connection() as conn:
+        success = conn.execute("SELECT last_run, next_run FROM scheduled_marketiq_jobs WHERE id = ?", (job_id,)).fetchone()
+    assert success["last_run"]
+    with patch("services.scheduler_service.discover_businesses", new=AsyncMock(return_value={"errors": ["provider unavailable"]})), patch("services.scheduler_service.scheduler.add_job") as next_job:
+        asyncio.run(run_scheduled_marketiq_job(job_id))
+        assert next_job.called
+    with get_db_connection() as conn:
+        failure = conn.execute("SELECT last_run FROM scheduled_marketiq_jobs WHERE id = ?", (job_id,)).fetchone()
+    assert failure["last_run"] == success["last_run"]
 
 
 def test_multi_industry_discovery_and_deduplication(client):
@@ -196,21 +345,14 @@ def test_layer3_ai_demo_and_error_handling(client, monkeypatch):
     )
     bid = disc.json()["businesses"][0]["id"]
 
-    # Demo AI analysis
+    # An unconfigured AI provider must not fabricate an analysis.
     ai_res = client.post(f"/api/businesses/{bid}/ai-intelligence", json={"focus_question": "Pricing power"})
-    assert ai_res.status_code == 200
-    ai_data = ai_res.json()
-    assert ai_data["is_demo"] is True
-    assert ai_data["provider"] == "demo_rule_engine"
-    assert len(ai_data["verified_facts"]) >= 1
-    assert len(ai_data["statistical_findings"]) >= 1
-    assert len(ai_data["ai_interpretations"]) >= 1
-    assert len(ai_data["uncertain_predictions"]) >= 1
-    assert len(ai_data["recommendations"]) >= 1
+    assert ai_res.status_code == 502
+    assert "unavailable" in ai_res.json()["detail"].lower()
 
     # Persisted in GET
     hist = client.get(f"/api/businesses/{bid}/ai-intelligence").json()
-    assert len(hist["analyses"]) == 1
+    assert len(hist["analyses"]) == 0
 
     # Invalid external LLM response returns clean 502 error
     monkeypatch.setenv("DEMO_MODE", "false")

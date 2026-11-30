@@ -2,7 +2,7 @@
   <div>
     <DemoBanner
       :isDemo="currentAnalysis?.is_demo || store.isLlmDemo"
-      message="AI Intelligence is running in DEMO / Rule-Based Evidence mode because no external LLM API key is configured. Configure OPENAI_API_KEY, GEMINI_API_KEY, or ANTHROPIC_API_KEY in .env for live LLM synthesis."
+      message="AI Intelligence is unavailable. Configure Scrapingdog or another supported AI provider in backend/.env and set DEMO_MODE=false."
     />
     <BusinessSelectorBar :business="store.selectedBusiness" :businesses="store.businesses" layerRoute="ai" />
 
@@ -52,9 +52,9 @@
       </div>
 
       <div class="columns is-multiline">
-        <div class="column is-6">
+        <div v-if="currentAnalysis.verified_facts?.length" class="column is-6">
           <div class="mq-card" style="border-left: 4px solid #059669; height: 100%;">
-            <span class="mq-badge mq-badge-live mb-2">1. Verified Facts (Stored Observations)</span>
+            <span class="mq-badge mq-badge-live mb-2">1. AI summary of observations — verify sources</span>
             <ul class="ml-4 is-size-7" style="list-style: disc;">
               <li v-for="(item, i) in currentAnalysis.verified_facts" :key="i" class="mb-2">
                 {{ item.statement }}
@@ -66,7 +66,7 @@
           </div>
         </div>
 
-        <div class="column is-6">
+        <div v-if="currentAnalysis.statistical_findings?.length" class="column is-6">
           <div class="mq-card" style="border-left: 4px solid #2563eb; height: 100%;">
             <span class="mq-badge mq-badge-info mb-2">2. Statistical Findings (Layer 2)</span>
             <ul class="ml-4 is-size-7" style="list-style: disc;">
@@ -77,19 +77,20 @@
           </div>
         </div>
 
-        <div class="column is-6">
+        <div v-if="currentAnalysis.ai_interpretations?.length" class="column" :class="currentAnalysis.verified_facts?.length ? 'is-6' : 'is-12'">
           <div class="mq-card" style="border-left: 4px solid #7c3aed; height: 100%;">
             <span class="mq-badge mq-badge-purple mb-2">3. AI Interpretations</span>
             <ul class="ml-4 is-size-7" style="list-style: disc;">
               <li v-for="(item, i) in currentAnalysis.ai_interpretations" :key="i" class="mb-2">
-                {{ item.interpretation }}
+                <span style="white-space: pre-wrap">{{ item.interpretation }}</span>
                 <div v-if="item.basis" class="has-text-grey">Basis: {{ item.basis }}</div>
+                <div v-if="item.sources?.length" class="mt-2"><strong>Provider references:</strong><ul><li v-for="source in item.sources" :key="source.url"><a :href="source.url" target="_blank" rel="noopener noreferrer">{{ source.title }} ↗</a></li></ul></div>
               </li>
             </ul>
           </div>
         </div>
 
-        <div class="column is-6">
+        <div v-if="currentAnalysis.uncertain_predictions?.length" class="column is-6">
           <div class="mq-card" style="border-left: 4px solid #d97706; height: 100%;">
             <span class="mq-badge mq-badge-demo mb-2">4. Uncertain Predictions</span>
             <ul class="ml-4 is-size-7" style="list-style: disc;">
@@ -101,7 +102,7 @@
           </div>
         </div>
 
-        <div class="column is-12">
+        <div v-if="currentAnalysis.recommendations?.length" class="column is-12">
           <div class="mq-card">
             <h3 class="title is-5 mb-3">Evidence-Linked Recommendations</h3>
             <div v-for="(rec, i) in currentAnalysis.recommendations" :key="i" class="mb-3 pb-3" style="border-bottom: 1px solid #f1f5f9;">

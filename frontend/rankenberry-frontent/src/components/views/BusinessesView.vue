@@ -3,9 +3,9 @@
     <DemoBanner :isDemo="store.isSerpDemo" />
     <div class="columns is-vcentered mb-4">
       <div class="column">
-        <h1 class="title is-3 mb-1">Discovered Businesses</h1>
+        <h1 class="title is-3 mb-1">Brands &amp; Market Candidates</h1>
         <p class="subtitle is-6 has-text-grey">
-          Search, filter, and select any business to inspect its 4-layer intelligence profile.
+          Compare observed search presence and open a profile for source-backed analysis. Solar manufacturer matches require source verification.
         </p>
       </div>
       <div class="column is-narrow">
@@ -56,7 +56,7 @@
               <th>Location</th>
               <th>Latest Rank</th>
               <th>Visibility</th>
-              <th>Avg Price</th>
+              <th>Comparable Price</th>
               <th>Rating</th>
               <th>Provenance</th>
               <th>Actions</th>

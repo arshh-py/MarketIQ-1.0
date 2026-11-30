@@ -48,7 +48,8 @@ def get_basic_analytics(business_id: int) -> Optional[Dict[str, Any]]:
         avg_rank = round(statistics.mean(ranked_positions), 2) if ranked_positions else None
         avg_visibility = round(statistics.mean(vis_scores), 2) if vis_scores else None
         top_10_count = sum(1 for r in ranked_positions if r <= 10)
-        top_10_rate = round((top_10_count / len(serp_rankings)) * 100, 1) if serp_rankings else None
+        evaluated_rankings = [r for r in serp_rankings if r["visibility_score"] is not None]
+        top_10_rate = round((top_10_count / len(evaluated_rankings)) * 100, 1) if evaluated_rankings else None
 
         # Price observations for this business
         price_rows = conn.execute(
@@ -62,8 +63,11 @@ def get_basic_analytics(business_id: int) -> Optional[Dict[str, Any]]:
             (business_id,),
         ).fetchall()
         prices = [dict(r) for r in price_rows]
-        biz_avg_price = round(statistics.mean([p["price_amount"] for p in prices]), 2) if prices else None
-        primary_currency = prices[0]["currency"] if prices else None
+        # Unlike like-for-like product offers, observations may cover different
+        # models, quantities and dates. Do not average them into a market price.
+        solar_brand = "solar" in biz["industry_name"].lower()
+        biz_avg_price = None if solar_brand or not prices else round(statistics.mean([p["price_amount"] for p in prices]), 2)
+        primary_currency = prices[0]["currency"] if prices and not solar_brand else None
 
         # Market peer prices in same industry & location (excluding this business)
         peer_price_rows = conn.execute(
@@ -76,7 +80,7 @@ def get_basic_analytics(business_id: int) -> Optional[Dict[str, Any]]:
             (biz["industry_id"], biz["location_id"], business_id),
         ).fetchall()
         peer_amounts = [r["price_amount"] for r in peer_price_rows if (not primary_currency or r["currency"] == primary_currency)]
-        market_avg_price = round(statistics.mean(peer_amounts), 2) if peer_amounts else None
+        market_avg_price = round(statistics.mean(peer_amounts), 2) if peer_amounts and not solar_brand else None
 
         price_difference = None
         percentage_difference = None
@@ -110,15 +114,27 @@ def get_basic_analytics(business_id: int) -> Optional[Dict[str, Any]]:
                    (SELECT r.review_count FROM review_observations r WHERE r.business_id = b.id ORDER BY r.observed_at DESC LIMIT 1) as latest_review_count
             FROM businesses b
             WHERE b.industry_id = ? AND b.location_id = ? AND b.id != ?
+              AND (? = 0 OR b.category = 'Solar manufacturer candidate')
             ORDER BY COALESCE(avg_visibility, 0) DESC, b.id ASC
             LIMIT 10
             """,
-            (biz["industry_id"], biz["location_id"], business_id),
+            (biz["industry_id"], biz["location_id"], business_id, int(solar_brand)),
         ).fetchall()
 
+        comparison_query = serp_rankings[0]["query"] if solar_brand and serp_rankings else None
         competitor_comparison: List[Dict[str, Any]] = []
         for row in comp_rows:
-            comp_avg_price = round(row["avg_price"], 2) if row["avg_price"] is not None else None
+            peer_rank = row["avg_rank"]
+            peer_visibility = row["avg_visibility"]
+            if solar_brand:
+                peer_snapshot = conn.execute(
+                    """SELECT rank_position, visibility_score FROM serp_snapshots
+                       WHERE business_id = ? AND query = ? ORDER BY observed_at DESC, id DESC LIMIT 1""",
+                    (row["id"], comparison_query),
+                ).fetchone() if comparison_query else None
+                peer_rank = peer_snapshot["rank_position"] if peer_snapshot else None
+                peer_visibility = peer_snapshot["visibility_score"] if peer_snapshot else None
+            comp_avg_price = round(row["avg_price"], 2) if row["avg_price"] is not None and not solar_brand else None
             diff_vs_comp = None
             pct_vs_comp = None
             if biz_avg_price is not None and comp_avg_price is not None and comp_avg_price != 0:
@@ -131,8 +147,8 @@ def get_basic_analytics(business_id: int) -> Optional[Dict[str, Any]]:
                     "domain": row["domain"],
                     "website_url": row["website_url"],
                     "is_demo": bool(row["is_demo"]),
-                    "average_rank": round(row["avg_rank"], 2) if row["avg_rank"] is not None else None,
-                    "average_visibility": round(row["avg_visibility"], 2) if row["avg_visibility"] is not None else None,
+                    "average_rank": round(peer_rank, 2) if peer_rank is not None else None,
+                    "average_visibility": round(peer_visibility, 2) if peer_visibility is not None else None,
                     "average_price": comp_avg_price,
                     "currency": row["currency"],
                     "rating": row["latest_rating"],
@@ -147,6 +163,8 @@ def get_basic_analytics(business_id: int) -> Optional[Dict[str, Any]]:
             data_gaps.append("No SERP snapshots recorded yet for this business.")
         if not prices:
             data_gaps.append("No publicly observable prices recorded yet; price metrics are omitted rather than estimated.")
+        elif solar_brand:
+            data_gaps.append("Prices are listed individually; different products and units are not directly comparable.")
         if not reviews:
             data_gaps.append("No review/rating observations recorded yet; ratings are omitted rather than estimated.")
 
@@ -158,6 +176,7 @@ def get_basic_analytics(business_id: int) -> Optional[Dict[str, Any]]:
                 "website_url": biz["website_url"],
                 "industry_name": biz["industry_name"],
                 "location_name": biz["location_name"],
+                "country_code": biz["country_code"],
                 "category": biz["category"],
                 "description": biz["description"],
                 "services": biz["services"],
@@ -169,6 +188,8 @@ def get_basic_analytics(business_id: int) -> Optional[Dict[str, Any]]:
                 "last_collected_at": biz["last_collected_at"],
             },
             "serp_rankings": serp_rankings,
+            "comparison_query": comparison_query,
+            "comparison_target_visibility": serp_rankings[0]["visibility_score"] if comparison_query else avg_visibility,
             "metrics": {
                 "tracked_queries_count": len(serp_rankings),
                 "ranked_queries_count": len(ranked_positions),

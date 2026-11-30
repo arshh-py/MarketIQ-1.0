@@ -7,8 +7,8 @@
 - **OS:** Raspberry Pi OS Lite (64-bit or 32-bit Bookworm, headless without desktop GUI)
 - **Storage:** 16 GB+ Class 10 / A1 microSD card
 
-## 2. Why MarketIQ Fits in 512 MB RAM
-MarketIQ's architecture was deliberately engineered to avoid heavy runtime dependencies:
+## 2. Resource considerations
+The Pi Zero 2 W has not yet been tested. The following choices reduce overhead but do not establish that the application fits in 512 MB:
 - **No pandas / scipy / PyTorch / Chromium**: Layer 2 statistical analytics (SMA, Z-score, IQR, growth %) uses Python's standard library (`statistics`, `math`).
 - **Single-process serving**: `backend/app.py` serves both the FastAPI REST API and the pre-built Vue static bundle (`frontend/rankenberry-frontent/dist/`), eliminating any separate Node.js or Vite server on the Pi.
 - **SQLite WAL mode**: Low-overhead local persistence with minimal memory footprint.
@@ -18,7 +18,7 @@ System packages:
 ```bash
 sudo apt update && sudo apt install -y python3 python3-venv python3-pip sqlite3 zram-tools
 ```
-Python dependencies: see `deploy/raspberry_pi/requirements-pi.txt` (omit `google-api-python-client` on the Pi unless you explicitly need Google Search Console OAuth, as its discovery JSON bundle consumes extra RAM and disk).
+Python dependencies: see `deploy/raspberry_pi/requirements-pi.txt`. The current backend imports NumPy and Google libraries at startup, so they are required even when the legacy Google Search Console feature is unused. Resource usage has not yet been measured on a Pi Zero 2 W.
 
 ## 4. RAM Optimization Recommendations (Critical for 512 MB)
 1. **Build the Vue frontend on your dev machine, NOT on the Pi:**

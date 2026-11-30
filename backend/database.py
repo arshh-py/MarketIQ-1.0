@@ -116,6 +116,7 @@ SEED_LOCATIONS = [
 
 SEED_DATA_SOURCES = [
     ("spaceserp", "SpaceSERP Google Search API", "serp", "https://api.spaceserp.com/google/search", 0, "configured"),
+    ("scrapingdog", "Scrapingdog Google Search API", "serp", "https://api.scrapingdog.com/google", 0, "configured"),
     ("serper", "Serper.dev Google Search API", "serp", "https://google.serper.dev/search", 0, "configured"),
     ("serpapi", "SerpApi Google Search", "serp", "https://serpapi.com/search.json", 0, "configured"),
     ("demo_serp", "MarketIQ Demo SERP Simulator", "serp_demo", "internal://demo-serp", 1, "active"),

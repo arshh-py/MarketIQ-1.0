@@ -50,6 +50,8 @@ class Settings:
             return explicit
         if os.getenv("SPACESERP_API_KEY"):
             return "spaceserp"
+        if os.getenv("SCRAPINGDOG_API_KEY"):
+            return "scrapingdog"
         if os.getenv("SERPER_API_KEY"):
             return "serper"
         if os.getenv("SERPAPI_KEY"):
@@ -59,6 +61,10 @@ class Settings:
     @property
     def spaceserp_api_key(self) -> str:
         return os.getenv("SPACESERP_API_KEY", "").strip()
+
+    @property
+    def scrapingdog_api_key(self) -> str:
+        return os.getenv("SCRAPINGDOG_API_KEY", "").strip()
 
     @property
     def serper_api_key(self) -> str:
@@ -84,11 +90,15 @@ class Settings:
             return "openai"
         if os.getenv("ANTHROPIC_API_KEY"):
             return "anthropic"
+        if self.scrapingdog_api_key:
+            return "scrapingdog"
         return "demo"
 
     @property
     def llm_api_key(self) -> str:
         provider = self.llm_provider
+        if provider == "scrapingdog":
+            return self.scrapingdog_api_key
         if provider == "gemini":
             return os.getenv("GEMINI_API_KEY", "") or os.getenv("LLM_API_KEY", "")
         if provider == "anthropic":
@@ -97,6 +107,8 @@ class Settings:
 
     @property
     def llm_model(self) -> str:
+        if self.llm_provider == "scrapingdog":
+            return "Google AI Mode via Scrapingdog (model unspecified)"
         explicit = os.getenv("LLM_MODEL", "").strip()
         if explicit:
             return explicit
@@ -136,6 +148,8 @@ class Settings:
         p = self.serp_provider
         if p == "spaceserp":
             return not bool(self.spaceserp_api_key)
+        if p == "scrapingdog":
+            return not bool(self.scrapingdog_api_key)
         if p == "serper":
             return not bool(self.serper_api_key)
         if p == "serpapi":
@@ -175,6 +189,7 @@ class Settings:
                 "configured_provider": self.serp_provider,
                 "is_demo": self.is_serp_demo,
                 "spaceserp_configured": bool(self.spaceserp_api_key),
+                "scrapingdog_configured": bool(self.scrapingdog_api_key),
                 "serper_configured": bool(self.serper_api_key),
                 "serpapi_configured": bool(self.serpapi_key),
                 "grepwords_configured": bool(self.grepwords_api_key),

@@ -18,6 +18,8 @@
               </button>
             </div>
             <p class="mb-3">{{ business.description || 'No description captured yet.' }}</p>
+            <p v-if="business.category === 'Solar manufacturer candidate'" class="is-size-7 has-text-grey mb-3">Manufacturer candidate inferred from search results. Verify the original source before making purchasing decisions.</p>
+            <a v-if="business.website_url" :href="business.website_url" target="_blank" rel="noopener noreferrer" class="is-size-7">Open source website ↗</a>
             <div class="columns is-multiline is-size-7">
               <div class="column is-6"><strong>Category:</strong> {{ business.category || '—' }}</div>
               <div class="column is-6"><strong>Industry:</strong> {{ business.industry_name }}</div>
@@ -160,7 +162,7 @@ const refreshSnapshot = async () => {
   try {
     const snap = await store.collectBusinessSnapshot(business.value.id)
     business.value = await store.fetchBusinessProfile(business.value.id)
-    actionMsg.value = `Snapshot recorded: Rank ${snap.rank_position ? '#' + snap.rank_position : 'Unranked'}, Visibility ${snap.visibility_score}/100.`
+    actionMsg.value = `Query: ${snap.query}. ${snap.rank_position ? 'Rank #' + snap.rank_position : 'Not found in returned results'} · Visibility ${snap.visibility_score}/100.`
   } catch (err) {
     error.value = err.response?.data?.detail || err.message
   } finally {
@@ -172,14 +174,14 @@ const submitPrice = async () => {
   await store.addPriceObservation(business.value.id, priceForm.value)
   priceForm.value = { item_name: '', price_amount: null, currency: 'INR' }
   business.value = await store.fetchBusinessProfile(business.value.id)
-  actionMsg.value = 'Verified price observation saved.'
+  actionMsg.value = 'Manual price observation saved.'
 }
 
 const submitReview = async () => {
   await store.addReviewObservation(business.value.id, reviewForm.value)
   reviewForm.value = { rating: null, review_count: null }
   business.value = await store.fetchBusinessProfile(business.value.id)
-  actionMsg.value = 'Verified review observation saved.'
+  actionMsg.value = 'Manual review observation saved.'
 }
 
 watch(() => route.params.id, load)
