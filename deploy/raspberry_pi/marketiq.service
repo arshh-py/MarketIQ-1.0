@@ -1,0 +1,21 @@
+[Unit]
+Description=MarketIQ Business Intelligence Platform (FastAPI + Static SPA)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/opt/marketiq/backend
+EnvironmentFile=/opt/marketiq/backend/.env
+Environment="PYTHONUNBUFFERED=1"
+Environment="MALLOC_ARENA_MAX=2"
+ExecStart=/opt/marketiq/.venv/bin/uvicorn app:app --host 0.0.0.0 --port 5001 --workers 1 --limit-concurrency 20 --timeout-keep-alive 5
+Restart=always
+RestartSec=5
+MemoryHigh=260M
+MemoryMax=340M
+
+[Install]
+WantedBy=multi-user.target
