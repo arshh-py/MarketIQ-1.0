@@ -132,6 +132,30 @@ def test_brand_search_excludes_reseller_mentions(client, monkeypatch):
     assert [b["domain"] for b in result.json()["businesses"]] == ["waaree.example"]
 
 
+def test_brand_search_accepts_official_site_without_brand_in_page_title(client, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "false")
+    payload = {"provider": "scrapingdog", "is_demo": False, "organic_results": [
+        {"title": "Solar panels for your home", "link": "https://acme-solar.example/products", "description": "Solar panels by Acme", "position": 1},
+        {"title": "Acme solar products", "link": "https://reseller.example", "description": "Acme solar panels sold here", "position": 2},
+    ]}
+    with patch("services.discovery_service.execute_serp_search", new=AsyncMock(return_value=payload)):
+        result = client.post("/api/discover", json={"industry": "Solar Energy", "location": "Jaipur", "search_terms": "Acme", "max_queries": 1})
+    assert result.status_code == 200
+    assert [b["domain"] for b in result.json()["businesses"]] == ["acme-solar.example"]
+    assert result.json()["queries_executed"] == ["Acme solar official website"]
+
+
+def test_specific_general_search_keeps_organic_when_local_pack_is_unrelated(client, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "false")
+    payload = {"provider": "scrapingdog", "is_demo": False,
+               "local_results": [{"title": "Other Cafe", "business_name": "Other Cafe", "result_type": "local"}],
+               "organic_results": [{"title": "Acme Cafe", "link": "https://acmecafe.example", "description": "Acme Cafe", "position": 1}]}
+    with patch("services.discovery_service.execute_serp_search", new=AsyncMock(return_value=payload)):
+        result = client.post("/api/discover", json={"industry": "restaurants", "location": "Jaipur", "search_terms": "Acme", "max_queries": 1})
+    assert result.status_code == 200
+    assert [b["name"] for b in result.json()["businesses"]] == ["Acme Cafe"]
+
+
 def test_local_search_keeps_places_and_excludes_directories(client, monkeypatch):
     monkeypatch.setenv("DEMO_MODE", "false")
     payload = {"provider": "scrapingdog", "is_demo": False,

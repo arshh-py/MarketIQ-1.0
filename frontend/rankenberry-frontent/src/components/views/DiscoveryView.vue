@@ -98,9 +98,9 @@
           <div v-if="error" class="notification is-danger is-light mt-3">{{ error }}</div>
 
           <div v-if="result" class="mt-4">
-            <div v-if="result.errors?.length" class="notification is-warning is-light">Some queries failed: {{ result.errors.join(' | ') }}</div>
-            <div class="notification is-light" :class="result.is_demo ? 'is-warning' : 'is-success'">
-              <strong>{{ result.is_demo ? 'DEMO MODE DISCOVERY COMPLETE' : 'LIVE SERP DISCOVERY COMPLETE' }}:</strong>
+            <div v-if="result.errors?.length" class="notification is-warning is-light">{{ result.collection_job_ids?.length ? 'Some queries failed' : 'Search failed' }}: {{ result.errors.join(' | ') }}</div>
+            <div class="notification is-light" :class="result.errors?.length && !result.collection_job_ids?.length ? 'is-danger' : (result.is_demo ? 'is-warning' : 'is-success')">
+              <strong>{{ result.errors?.length && !result.collection_job_ids?.length ? 'SEARCH DID NOT COMPLETE' : (result.is_demo ? 'DEMO MODE DISCOVERY COMPLETE' : 'LIVE SERP DISCOVERY COMPLETE') }}:</strong>
               Found {{ result.businesses.length }} candidates ({{ result.new_businesses_created }} created,
               {{ result.deduplicated_matches }} deduplicated) across {{ result.queries_executed.length }} queries.
               <div class="mt-2 is-size-7">
@@ -112,7 +112,7 @@
               <button class="button is-small is-link is-light" :disabled="scheduling" @click="scheduleDiscovery">{{ scheduling ? 'Scheduling…' : 'Repeat this market every 5 hours' }}</button>
               <span class="is-size-7 has-text-grey">{{ scheduleMessage }}</span>
             </div>
-            <div v-if="!result.businesses.length" class="mq-empty mb-3">No matching candidates found. Try a broader keyword or check the collection history for errors.</div>
+            <div v-if="!result.businesses.length" class="mq-empty mb-3">{{ result.errors?.length && !result.collection_job_ids?.length ? 'No live queries succeeded. Check the error above and retry.' : 'No matching candidates found in the returned results. Try a broader keyword or another location.' }}</div>
 
             <div class="table-container">
               <table class="table is-fullwidth is-striped is-hoverable is-size-7">

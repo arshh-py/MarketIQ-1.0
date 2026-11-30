@@ -158,10 +158,15 @@ def generate_discovery_queries(
     if "solar" in ind_name:
         terms = search_terms.strip() if search_terms and search_terms.strip() else ""
         country = location.get("country") or "India"
-        return [f"{terms} {suffix} {country}".strip() for suffix in (
+        queries = [f"{terms} {suffix} {country}".strip() for suffix in (
             "solar panel manufacturer official", "solar module brand manufacturer", "photovoltaic manufacturer",
             "solar panel company manufacturer", "solar manufacturer official website",
-        )][:max_queries]
+        )]
+        # Short official-site searches return brand homepages that longer,
+        # manufacturer-heavy queries often bury beneath directories.
+        if terms:
+            queries.insert(0, f"{terms} solar official website")
+        return queries[:max_queries]
 
     terms = search_terms.strip() if search_terms and search_terms.strip() else ""
     subject = f"{terms} {ind_name}".strip()
@@ -425,11 +430,17 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
                 # Local listings identify individual places; generic organic
                 # articles and directories often describe many businesses.
                 items = list(serp_res["local_results"])
+                if request.search_terms:
+                    # Local packs can contain unrelated places. Keep organic
+                    # brand pages available when a specific term was supplied.
+                    items += list(serp_res.get("organic_results", []))
             for item in items:
                 link = item.get("link") or ""
                 is_local = item.get("result_type") == "local"
                 domain = normalize_domain(item.get("domain") or link)
                 if domain and any(domain == agg or domain.endswith("." + agg) for agg in AGGREGATOR_DOMAINS):
+                    continue
+                if domain and re.match(r"^(?:dev|staging|stage|uat|test)\.", domain):
                     continue
                 if not is_local and re.search(r"\b(top\s*\d+|best\s*\d+|list of|recommendations|best restaurants|best hotels|directory)\b", item.get("title", ""), re.I):
                     continue
@@ -453,24 +464,32 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
                     evidence = (item.get("title", "") + " " + snippet + " " + (domain or "")).lower()
                     if terms and not all(word in evidence for word in terms):
                         continue
+                    if not is_local and serp_res.get("local_results") and terms:
+                        # Articles and delivery sites frequently mention a
+                        # brand but aren't the brand's own website.
+                        compact_domain = re.sub(r"[^a-z0-9]", "", domain or "")
+                        if not all(word in compact_domain for word in terms):
+                            continue
                 if "solar" in industry["name"].lower() and not is_demo:
-                    evidence = (item.get("title", "") + " " + snippet).lower()
+                    evidence = (item.get("title", "") + " " + snippet + " " + (domain or "")).lower()
                     title = item.get("title", "")
                     if not domain or not re.search(r"\b(solar|photovoltaic)\b", evidence):
                         continue
                     if re.search(r"\b(association|industry body|industry association)\b", evidence):
                         continue
+                    brand_words = []
                     if request.search_terms:
                         focus = [w for w in re.findall(r"[a-z0-9]+", request.search_terms.lower())
                                  if len(w) > 2 and w not in {"solar", "panel", "panels", "brand", "brands", "india", "manufacturer", "manufacturers"}]
-                        # A keyword buried in a snippet can refer to another
-                        # company mentioned by an article or reseller.
-                        if focus and not all(re.search(r"\b" + re.escape(word) + r"\b", title.lower()) for word in focus):
-                            continue
                         technologies = {"topcon", "perc", "monocrystalline", "polycrystalline", "bifacial", "heterojunction", "rooftop", "photovoltaic", "module", "modules", "cells", "watt", "wattage"}
                         brand_words = [word for word in focus if word not in technologies and not word.isdigit()]
-                        domain_compact = re.sub(r"[^a-z0-9]", "", domain.lower())
+                        product_words = [word for word in focus if word not in brand_words]
+                        domain_parts = domain.lower().split(".")
+                        suffix_parts = 3 if len(domain_parts) >= 3 and domain_parts[-2] in {"co", "com", "org", "net"} and len(domain_parts[-1]) == 2 else 2
+                        domain_compact = re.sub(r"[^a-z0-9]", "", ".".join(domain_parts[-suffix_parts:]))
                         if brand_words and not all(word in domain_compact for word in brand_words):
+                            continue
+                        if product_words and not all(re.search(r"\b" + re.escape(word) + r"\b", evidence) for word in product_words):
                             continue
                     if re.search(r"\b(top\s*\d+|best\s*\d+|list of|companies in india|manufacturers in india\s*\d|ranked by|\d{4}\s*guide|dealers? in|installers? in)\b", title, re.I):
                         continue
@@ -478,7 +497,7 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
                         continue
                     domain_name = domain.split('.')[0].replace('-', '')
                     title_compact = re.sub(r'[^a-z0-9]', '', title.lower())
-                    if not re.search(r"\b(manufactur\w*|produces? solar|solar module production)\b", evidence) and domain_name not in title_compact:
+                    if not re.search(r"\b(manufactur\w*|produces? solar|solar module production)\b", evidence) and domain_name not in title_compact and not brand_words:
                         continue
                     category = "Solar manufacturer candidate"
                     parts = re.split(r'\s+(?:\||[-–—:])\s+', title)
