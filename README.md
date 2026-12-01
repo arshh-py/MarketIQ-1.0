@@ -61,7 +61,7 @@ Open `http://127.0.0.1:5001/`. API docs are at `http://127.0.0.1:5001/docs`. SQL
 
 ## Product places map
 
-Open **Explore markets → Find places for a product**. Fill product, city, country code, and optionally a type of place. With a place type, the provider query is `<place type> in <city>`; otherwise it is `<product> in <city>`. Pins are returned listings with usable coordinates, and each listing links to Google Maps. Search is on demand and uses a provider request.
+Open **Demand Zones** in the sidebar, or **Explore markets → Find places for a product**. Fill product, city, country code, and optionally a type of place. With a place type, the provider query is `<place type> in <city>`; otherwise it is `<product> in <city>`. Pins are returned listings with usable coordinates, and each listing links to Google Maps. Search is on demand and uses a provider request.
 
 The endpoint `POST /api/product-places` accepts `product`, `location`, optional `place_type`, and a two-letter `country`. It returns the actual query, timestamp, selected listing details, and a demand limitation. An empty set is valid; provider failures are surfaced as errors.
 

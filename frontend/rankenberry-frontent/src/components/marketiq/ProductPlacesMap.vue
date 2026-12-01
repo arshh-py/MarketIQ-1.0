@@ -12,7 +12,7 @@
       <div class="column is-3"><label class="label is-small" for="places-location">City / location</label><input id="places-location" v-model.trim="location" class="input is-small" required maxlength="120" placeholder="e.g. Jaipur, India" /></div>
       <div class="column is-3"><label class="label is-small" for="places-type">Place type (optional)</label><input id="places-type" v-model.trim="placeType" class="input is-small" maxlength="120" placeholder="e.g. hotels, farms" /></div>
       <div class="column is-2"><label class="label is-small" for="places-country">Country code</label><input id="places-country" v-model.trim="country" class="input is-small" required minlength="2" maxlength="2" pattern="[A-Za-z]{2}" placeholder="IN" /></div>
-      <div class="column is-12 pt-0 buttons"><button class="button is-primary is-small" type="submit" :disabled="loading" :class="{ 'is-loading': loading }">Search places on map</button><button class="button is-small is-light" type="button" @click="useDiscoveryInputs">Use discovery inputs</button></div>
+      <div class="column is-12 pt-0 buttons"><button class="button is-primary is-small" type="submit" :disabled="loading" :class="{ 'is-loading': loading }">Search places on map</button><button v-if="showDiscoveryInputs" class="button is-small is-light" type="button" @click="useDiscoveryInputs">Use discovery inputs</button></div>
     </form>
     <p class="is-size-7 places-note">A listing is a potential lead, not evidence that it needs or sells the product. Verify fit and demand directly. With a place type, the map searches that category in the city; otherwise it searches the product.</p>
     <p v-if="error" class="notification is-danger is-light mt-3" role="alert">{{ error }}</p>
@@ -40,7 +40,7 @@ import axios from 'axios'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
-const props = defineProps({ initialProduct: { type: String, default: '' }, initialLocation: { type: String, default: '' } })
+const props = defineProps({ initialProduct: { type: String, default: '' }, initialLocation: { type: String, default: '' }, showDiscoveryInputs: { type: Boolean, default: true } })
 const product = ref('')
 const location = ref('')
 const placeType = ref('')

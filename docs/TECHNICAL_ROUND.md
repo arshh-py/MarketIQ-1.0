@@ -9,7 +9,7 @@ MarketIQ collects public search observations for a chosen market, stores timesta
 1. Open **Explore markets**, enter an industry and location, optionally a brand, and run discovery.
 2. Open a candidate profile and show its source, Layer 1 observations, and Layer 2's query-specific history. Explain why a new search may have insufficient historical data.
 3. Open Layer 3 and explain that AI interpretations require source verification. Open Layer 4 and distinguish the paper's context from local evidence.
-4. In **Find places for a product**, enter a product, city, and a target place type such as `hotels`. Run the map search and open a source listing. The pins show listed places in that category, not confirmed buyers.
+4. Open **Demand Zones**, enter a product, city, and a target place type such as `hotels`. Run the map search and open a source listing. The pins show listed places in that category, not confirmed buyers.
 5. Show Collection History and explain that scheduled searches require an online backend and durable storage.
 
 ## Architecture

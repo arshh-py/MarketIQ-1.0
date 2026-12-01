@@ -10,6 +10,7 @@ import Layer4ResearchView from '../components/views/Layer4ResearchView.vue'
 import SettingsView from '../components/views/SettingsView.vue'
 import CollectionHistoryView from '../components/views/CollectionHistoryView.vue'
 import DeviceView from '../components/views/DeviceView.vue'
+import DemandZonesView from '../components/views/DemandZonesView.vue'
 
 // Legacy Rankenberry SEO Rank Tracker components preserved for backwards compatibility
 import RankTable from '../components/RankTable.vue'
@@ -23,6 +24,7 @@ const router = createRouter({
     { path: '/', name: 'Home', component: DeviceView, meta: { title: 'How MarketIQ Works' } },
     { path: '/overview', name: 'Dashboard', component: DashboardView, meta: { title: 'Dashboard' } },
     { path: '/discover', name: 'Discovery', component: DiscoveryView, meta: { title: 'Industry & Location Discovery' } },
+    { path: '/demand-zones', name: 'DemandZones', component: DemandZonesView, meta: { title: 'Demand Zones' } },
     { path: '/businesses', name: 'Businesses', component: BusinessesView, meta: { title: 'Discovered Businesses' } },
     { path: '/businesses/:id', name: 'BusinessProfile', component: BusinessProfileView, meta: { title: 'Business Profile' } },
     { path: '/businesses/:id/basic', name: 'BusinessBasicAnalytics', component: Layer1BasicView, meta: { title: 'Basic Analytics' } },

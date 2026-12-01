@@ -18,6 +18,9 @@
         <router-link to="/discover" class="mq-nav-link" @click="mobileOpen = false">
           Explore markets
         </router-link>
+        <router-link to="/demand-zones" class="mq-nav-link" @click="mobileOpen = false">
+          Demand Zones
+        </router-link>
         <router-link to="/businesses" class="mq-nav-link" @click="mobileOpen = false">
           Brands &amp; businesses
         </router-link>
