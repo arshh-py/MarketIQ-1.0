@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from urllib.parse import urlparse
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -20,6 +21,8 @@ import httpx
 from config import settings
 
 logger = logging.getLogger(__name__)
+# HTTPX's INFO request logs include query parameters, including API keys.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class SerpProviderError(Exception):
@@ -578,6 +581,95 @@ async def _fetch_spaceserp(query: str, gl: str, hl: str, location_name: Optional
     }
 
 
+async def _fetch_scrapingdog(query: str, gl: str, hl: str, location_name: Optional[str]) -> Dict[str, Any]:
+    """Fetch Google organic results from Scrapingdog without leaking credentials.
+
+    Scrapingdog has used a few response shapes over time, so the normalization is
+    deliberately conservative: only fields present in the provider response are
+    stored and no local result is substituted when a live request fails.
+    """
+    params: Dict[str, Any] = {
+        "api_key": settings.scrapingdog_api_key,
+        "query": query,
+        "country": (gl or "in").upper(),
+        "language": hl or "en",
+        "results": 20,
+    }
+    if location_name:
+        params["location"] = location_name
+    try:
+        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+            resp = await client.get("https://api.scrapingdog.com/google", params=params)
+    except httpx.TimeoutException as exc:
+        raise SerpProviderError("Scrapingdog request timed out") from exc
+    except httpx.HTTPError as exc:
+        raise SerpProviderError("Scrapingdog request failed; check network connectivity") from exc
+    if resp.status_code != 200:
+        # Never include request parameters: they contain the API key.
+        if resp.status_code in {401, 403}:
+            message = "Scrapingdog rejected the API key or request"
+        elif resp.status_code == 429:
+            message = "Scrapingdog rate limit reached"
+        else:
+            message = f"Scrapingdog API returned HTTP {resp.status_code}"
+        raise SerpProviderError(message)
+    try:
+        payload = resp.json()
+    except Exception as exc:
+        raise SerpProviderError("Scrapingdog API returned invalid JSON") from exc
+
+    raw_results = next((payload.get(key) for key in ("organic_results", "organic", "results")
+                        if isinstance(payload, dict) and isinstance(payload.get(key), list)), None)
+    if not isinstance(raw_results, list):
+        raise SerpProviderError("Scrapingdog response did not include organic search results")
+    organic_results = []
+    for index, item in enumerate(raw_results, start=1):
+        if not isinstance(item, dict):
+            continue
+        link = item.get("link") or item.get("url") or item.get("href") or ""
+        displayed = item.get("displayed_link") or ""
+        if urlparse(link).hostname in {"www.google.com", "google.com"}:
+            candidate = displayed.split(" › ")[0].strip()
+            if candidate.startswith(("https://", "http://")):
+                link = candidate
+        title = item.get("title") or item.get("name") or ""
+        if not link and not title:
+            continue
+        organic_results.append({
+            "position": item.get("position") or item.get("rank") or index,
+            "title": title,
+            "link": link,
+            "description": item.get("description") or item.get("snippet") or item.get("snippet_text") or "",
+            "rating": item.get("rating"),
+            "reviews_count": item.get("reviews_count") or item.get("rating_count"),
+            "is_demo": False,
+        })
+    local_results = []
+    for item in payload.get("local_results", []):
+        if not isinstance(item, dict) or not item.get("title"):
+            continue
+        try:
+            rating = float(item["rating"]) if item.get("rating") is not None else None
+        except (TypeError, ValueError):
+            rating = None
+        reviews = str(item.get("reviews") or "").replace(",", "")
+        local_results.append({"business_name": item["title"], "title": item["title"],
+                              "description": item.get("description") or "", "address": item.get("address"),
+                              "rating": rating if rating is not None and 0 <= rating <= 5 else None,
+                              "reviews_count": int(reviews) if reviews.isdigit() else None,
+                              "category": item.get("type"), "result_type": "local", "is_demo": False})
+    return {
+        "provider": "scrapingdog",
+        "is_demo": False,
+        "query": query,
+        "location": location_name or gl,
+        "collected_at": datetime.now(timezone.utc).isoformat(),
+        "organic_results": organic_results,
+        "local_results": local_results,
+        "search_metadata": payload.get("search_metadata", {}) if isinstance(payload, dict) else {},
+    }
+
+
 async def _fetch_serper(query: str, gl: str, hl: str, location_name: Optional[str]) -> Dict[str, Any]:
     url = "https://google.serper.dev/search"
     headers = {"X-API-KEY": settings.serper_api_key, "Content-Type": "application/json"}
@@ -686,6 +778,8 @@ async def execute_serp_search(
     """
     Execute a SERP query using the configured provider or clearly-labelled DEMO MODE.
     """
+    if settings.is_serp_demo and not settings.force_demo_mode and settings.serp_provider != "demo":
+        raise SerpProviderError(f"{settings.serp_provider} API key is missing; configure it before live discovery")
     if settings.is_serp_demo:
         logger.info(f"Running SERP search in DEMO MODE for query='{query}'")
         return generate_demo_serp(
@@ -699,6 +793,8 @@ async def execute_serp_search(
     provider = settings.serp_provider
     if provider == "spaceserp":
         return await _fetch_spaceserp(query, gl, hl, location_name)
+    if provider == "scrapingdog":
+        return await _fetch_scrapingdog(query, gl, hl, location_name)
     if provider == "serper":
         return await _fetch_serper(query, gl, hl, location_name)
     if provider == "serpapi":

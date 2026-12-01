@@ -31,6 +31,11 @@ AGGREGATOR_DOMAINS = {
     "reddit.com",
     "pinterest.com",
     "quora.com",
+    "google.com", "google.co.in", "scribd.com", "indiamart.com", "justdial.com", "tradeindia.com",
+    "exportersindia.com", "enfsolar.com", "daviddarling.info", "flipkart.com", "amazon.in", "amazon.com",
+    "tripadvisor.com", "tripadvisor.in", "zomato.com", "eazydiner.com", "yelp.com", "latlong.net",
+    "booking.com", "trivago.in", "99acres.com", "housing.com", "magicbricks.com", "wellfound.com", "practo.com",
+    "naukri.com", "indeed.com", "builtin.com", "ambitionbox.com", "indialistingportal.com", "ibphub.com",
 }
 
 PRICE_REGEX = re.compile(
@@ -38,7 +43,7 @@ PRICE_REGEX = re.compile(
     re.IGNORECASE,
 )
 RATING_REGEX = re.compile(r"(?P<rating>[1-5](?:\.\d{1,2})?)\s*(?:/\s*5|stars?|rating)", re.IGNORECASE)
-REVIEWS_REGEX = re.compile(r"(?P<count>[\d,]+)\s*(?:customer\s+)?reviews?", re.IGNORECASE)
+REVIEWS_REGEX = re.compile(r"(?P<count>\d[\d,]*)\s*(?:customer\s+)?reviews?", re.IGNORECASE)
 
 
 def normalize_domain(url_or_domain: Optional[str]) -> Optional[str]:
@@ -150,24 +155,40 @@ def generate_discovery_queries(
     ind_name = industry["name"].split("&")[0].strip().lower()
     queries: List[str] = []
 
-    if search_terms and search_terms.strip():
-        terms = search_terms.strip()
-        queries.append(f"{terms} {ind_name} in {city}")
-        queries.append(f"best {terms} {ind_name} {city}")
-    else:
-        queries.append(f"best {ind_name} in {city}")
+    if "solar" in ind_name:
+        terms = search_terms.strip() if search_terms and search_terms.strip() else ""
+        country = location.get("country") or "India"
+        queries = [f"{terms} {suffix} {country}".strip() for suffix in (
+            "solar panel manufacturer official", "solar module brand manufacturer", "photovoltaic manufacturer",
+            "solar panel company manufacturer", "solar manufacturer official website",
+        )]
+        # Short official-site searches return brand homepages that longer,
+        # manufacturer-heavy queries often bury beneath directories.
+        if terms:
+            queries.insert(0, f"{terms} solar official website")
+        return queries[:max_queries]
+
+    terms = search_terms.strip() if search_terms and search_terms.strip() else ""
+    subject = f"{terms} {ind_name}".strip()
 
     try:
         defaults = json.loads(industry.get("default_keywords_json") or "[]")
     except Exception:
         defaults = []
 
+    first = f"{terms} {defaults[0]}".strip() if defaults else subject
+    queries.extend([f"{first} {city}", f"{subject} brands {city}", f"{subject} companies {city}"])
+
     for kw in defaults:
+        if terms:
+            kw = f"{terms} {kw}"
         candidate = f"{kw} {city}".strip()
         if candidate.lower() not in {q.lower() for q in queries}:
             queries.append(candidate)
         if len(queries) >= max_queries:
             break
+
+    queries.extend([f"{subject} services {city}", f"{subject} providers {city}"])
 
     return queries[:max_queries]
 
@@ -404,10 +425,29 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
             q_created = 0
             q_dedup = 0
 
-            for item in serp_res.get("organic_results", []):
+            items = list(serp_res.get("organic_results", []))
+            if "solar" not in industry["name"].lower() and serp_res.get("local_results"):
+                # Local listings identify individual places; generic organic
+                # articles and directories often describe many businesses.
+                items = list(serp_res["local_results"])
+                if request.search_terms:
+                    # Local packs can contain unrelated places. Keep organic
+                    # brand pages available when a specific term was supplied.
+                    items += list(serp_res.get("organic_results", []))
+            for item in items:
                 link = item.get("link") or ""
+                is_local = item.get("result_type") == "local"
                 domain = normalize_domain(item.get("domain") or link)
                 if domain and any(domain == agg or domain.endswith("." + agg) for agg in AGGREGATOR_DOMAINS):
+                    continue
+                if domain and re.match(r"^(?:dev|staging|stage|uat|test)\.", domain):
+                    continue
+                if not is_local and re.search(r"\b(top\s*\d+|best\s*\d+|list of|recommendations|best restaurants|best hotels|directory)\b", item.get("title", ""), re.I):
+                    continue
+                if not is_local and "solar" not in industry["name"].lower() and re.search(
+                    r"\b(restaurants|cafes|hotels|clinics|hospitals|schools|businesses|places to eat)\s+(?:in|near|and)|\b(?:food lover.?s guide|travel guide|most beautiful|best places to eat)\b",
+                    item.get("title", ""), re.I,
+                ):
                     continue
 
                 raw_name = item.get("business_name") or _extract_business_name(item.get("title", ""), domain)
@@ -419,6 +459,51 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
                 products = item.get("products") or []
                 category = item.get("category") or industry["name"]
                 snippet = item.get("description") or ""
+                if request.search_terms and "solar" not in industry["name"].lower() and not is_demo:
+                    terms = [w for w in re.findall(r"[a-z0-9]+", request.search_terms.lower()) if len(w) > 2]
+                    evidence = (item.get("title", "") + " " + snippet + " " + (domain or "")).lower()
+                    if terms and not all(word in evidence for word in terms):
+                        continue
+                    if not is_local and terms:
+                        # Articles and delivery sites frequently mention a
+                        # brand but aren't the brand's own website.
+                        compact_domain = re.sub(r"[^a-z0-9]", "", domain or "")
+                        if not all(word in compact_domain for word in terms):
+                            continue
+                if "solar" in industry["name"].lower() and not is_demo:
+                    evidence = (item.get("title", "") + " " + snippet + " " + (domain or "")).lower()
+                    title = item.get("title", "")
+                    if not domain or not re.search(r"\b(solar|photovoltaic)\b", evidence):
+                        continue
+                    if re.search(r"\b(association|industry body|industry association)\b", evidence):
+                        continue
+                    brand_words = []
+                    if request.search_terms:
+                        focus = [w for w in re.findall(r"[a-z0-9]+", request.search_terms.lower())
+                                 if len(w) > 2 and w not in {"solar", "panel", "panels", "brand", "brands", "india", "manufacturer", "manufacturers"}]
+                        technologies = {"topcon", "perc", "monocrystalline", "polycrystalline", "bifacial", "heterojunction", "rooftop", "photovoltaic", "module", "modules", "cells", "watt", "wattage"}
+                        brand_words = [word for word in focus if word not in technologies and not word.isdigit()]
+                        product_words = [word for word in focus if word not in brand_words]
+                        domain_parts = domain.lower().split(".")
+                        suffix_parts = 3 if len(domain_parts) >= 3 and domain_parts[-2] in {"co", "com", "org", "net"} and len(domain_parts[-1]) == 2 else 2
+                        domain_compact = re.sub(r"[^a-z0-9]", "", ".".join(domain_parts[-suffix_parts:]))
+                        if brand_words and not all(word in domain_compact for word in brand_words):
+                            continue
+                        if product_words and not all(re.search(r"\b" + re.escape(word) + r"\b", evidence) for word in product_words):
+                            continue
+                    if re.search(r"\b(top\s*\d+|best\s*\d+|list of|companies in india|manufacturers in india\s*\d|ranked by|\d{4}\s*guide|dealers? in|installers? in)\b", title, re.I):
+                        continue
+                    if re.search(r"\b(installer|installation|dealer|distributor|supplier)\b", evidence) and not re.search(r"\bmanufactur\w*\b", evidence):
+                        continue
+                    domain_name = domain.split('.')[0].replace('-', '')
+                    title_compact = re.sub(r'[^a-z0-9]', '', title.lower())
+                    if not re.search(r"\b(manufactur\w*|produces? solar|solar module production)\b", evidence) and domain_name not in title_compact and not brand_words:
+                        continue
+                    category = "Solar manufacturer candidate"
+                    parts = re.split(r'\s+(?:\||[-–—:])\s+', title)
+                    branded = [p.strip() for p in parts if domain_name in re.sub(r'[^a-z0-9]', '', p.lower())]
+                    raw_name = (min(branded, key=len) if branded else domain.split('.')[0].replace('-', ' ').title())[:120]
+                    norm_name = normalize_business_name(raw_name)
                 rank = item.get("position")
 
                 existing = _find_duplicate_business(conn, domain, norm_name, industry["id"], location["id"])
@@ -437,6 +522,7 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
                                updated_at = ?,
                                website_url = COALESCE(website_url, ?),
                                description = COALESCE(description, ?),
+                               category = CASE WHEN ? = 'Solar manufacturer candidate' THEN ? ELSE category END,
                                services_json = ?,
                                products_json = ?
                            WHERE id = ?""",
@@ -445,6 +531,7 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
                             now,
                             link or None,
                             snippet or None,
+                            category, category,
                             json.dumps(merged_services),
                             json.dumps(merged_products),
                             biz_id,
@@ -455,17 +542,18 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
                     created_count += 1
                     c.execute(
                         """INSERT INTO businesses
-                           (name, normalized_name, domain, normalized_domain, website_url,
+                           (name, normalized_name, domain, normalized_domain, website_url, address,
                             industry_id, location_id, description, category, services_json, products_json,
                             is_manual, is_demo, data_source_id, first_seen_at, last_collected_at,
                             created_at, updated_at)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)""",
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)""",
                         (
                             raw_name,
                             norm_name,
                             domain,
                             domain,
                             link or (f"https://{domain}/" if domain else None),
+                            item.get("address"),
                             industry["id"],
                             location["id"],
                             snippet or None,
@@ -488,20 +576,21 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
                     query_biz_ids.append(biz_id)
 
                 # Upsert tracked keyword
-                c.execute(
-                    """INSERT OR IGNORE INTO business_keywords
-                       (business_id, industry_id, location_id, keyword, intent, active, created_at)
-                       VALUES (?, ?, ?, ?, 'discovery', 1, ?)""",
-                    (biz_id, industry["id"], location["id"], query, now),
-                )
+                if not is_local:
+                    c.execute(
+                        """INSERT OR IGNORE INTO business_keywords
+                           (business_id, industry_id, location_id, keyword, intent, active, created_at)
+                           VALUES (?, ?, ?, ?, 'discovery', 1, ?)""",
+                        (biz_id, industry["id"], location["id"], query, now),
+                    )
                 kw_row = c.execute(
                     """SELECT id FROM business_keywords
                        WHERE business_id = ? AND industry_id = ? AND location_id = ? AND keyword = ?""",
                     (biz_id, industry["id"], location["id"], query),
-                ).fetchone()
+                ).fetchone() if not is_local else None
                 keyword_id = kw_row["id"] if kw_row else None
 
-                vis_score = compute_visibility_score(rank)
+                vis_score = None if is_local else compute_visibility_score(rank)
                 c.execute(
                     """INSERT INTO serp_snapshots
                        (collection_job_id, business_id, keyword_id, query, industry_id, location_id,
@@ -520,7 +609,7 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
                         link,
                         item.get("title"),
                         snippet,
-                        json.dumps({"organic_count": len(serp_res.get("organic_results", []))}),
+                        json.dumps({"organic_count": len(serp_res.get("organic_results", [])), "result_type": "local" if is_local else "organic"}),
                         json.dumps(item),
                         ds_id,
                         is_demo,
@@ -531,7 +620,9 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
                 snapshot_count += 1
 
                 # Extract observed price ONLY when genuinely present
-                price_info = item.get("observed_price") or _extract_price_from_text(snippet)
+                # Generic search snippets do not establish the product, unit or
+                # whether a quoted price belongs to this brand.
+                price_info = item.get("observed_price") if is_demo else None
                 if price_info and price_info.get("amount"):
                     c.execute(
                         """INSERT INTO price_observations
@@ -593,6 +684,36 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
                         price_info=price_info,
                     )
 
+            # A tracked brand missing from this successful result page is an
+            # observation too. Without it, old ranks look current forever.
+            tracked = c.execute(
+                """SELECT bk.id AS keyword_id, bk.business_id, b.normalized_domain FROM business_keywords bk
+                   JOIN businesses b ON b.id = bk.business_id
+                   WHERE bk.industry_id = ? AND bk.location_id = ? AND bk.keyword = ? AND bk.active = 1""",
+                (industry["id"], location["id"], query),
+            ).fetchall()
+            for previous in tracked:
+                if previous["business_id"] in query_biz_ids:
+                    continue
+                # Classification may reject a changed title even though the
+                # previously tracked domain still appears in the SERP.
+                present = next((item for item in serp_res.get("organic_results", [])
+                                if previous["normalized_domain"] and normalize_domain(item.get("domain") or item.get("link")) == previous["normalized_domain"]), None)
+                position = present.get("position") if present else None
+                c.execute(
+                    """INSERT INTO serp_snapshots
+                       (collection_job_id, business_id, keyword_id, query, industry_id, location_id,
+                        rank_position, visibility_score, url, title, snippet, serp_features_json, raw_results_json,
+                        data_source_id, is_demo, observed_at, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (job_id, previous["business_id"], previous["keyword_id"], query, industry["id"],
+                     location["id"], position, compute_visibility_score(position), present.get("link") if present else None,
+                     present.get("title") if present else None, present.get("description") if present else "Not found in returned organic results",
+                     json.dumps({"organic_count": len(serp_res.get("organic_results", []))}), json.dumps(present or {}),
+                     ds_id, is_demo, serp_res.get("collected_at") or now, now),
+                )
+                snapshot_count += 1
+
             # Record competitor co-occurrence relationships
             for i, b1 in enumerate(query_biz_ids):
                 for b2 in query_biz_ids[i + 1 :]:
@@ -616,7 +737,8 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
         finally:
             conn.close()
 
-    businesses = get_businesses(industry_id=industry["id"], location_id=location["id"])
+    businesses = get_businesses(industry_id=industry["id"], location_id=location["id"],
+                                business_ids=discovered_ids, limit=max(len(discovered_ids), 1))
     return {
         "industry": industry,
         "location": location,
@@ -628,7 +750,7 @@ async def discover_businesses(request: DiscoveryRequest) -> Dict[str, Any]:
         "deduplicated_matches": deduplicated_count,
         "snapshots_recorded": snapshot_count,
         "errors": errors,
-        "businesses": [b for b in businesses if b["id"] in discovered_ids] or businesses,
+        "businesses": [b for b in businesses if b["id"] in discovered_ids],
     }
 
 
@@ -763,6 +885,7 @@ def _hydrate_business_row(conn, row) -> Dict[str, Any]:
     b["latest_rank"] = latest_snap["rank_position"] if latest_snap else None
     b["latest_visibility"] = latest_snap["visibility_score"] if latest_snap else None
     b["latest_snapshot_at"] = latest_snap["observed_at"] if latest_snap else None
+    b["latest_query"] = latest_snap["query"] if latest_snap else None
 
     avg_price_row = conn.execute(
         """SELECT AVG(price_amount) as avg_price, COUNT(*) as cnt, MAX(currency) as currency
@@ -770,6 +893,8 @@ def _hydrate_business_row(conn, row) -> Dict[str, Any]:
         (b["id"],),
     ).fetchone()
     b["average_price"] = round(avg_price_row["avg_price"], 2) if avg_price_row and avg_price_row["avg_price"] is not None else None
+    if "solar" in (b.get("industry_name") or "").lower():
+        b["average_price"] = None
     b["price_currency"] = avg_price_row["currency"] if avg_price_row else None
 
     latest_rev = conn.execute(
@@ -788,7 +913,10 @@ def get_businesses(
     location_id: Optional[int] = None,
     search: Optional[str] = None,
     limit: int = 100,
+    business_ids: Optional[List[int]] = None,
 ) -> List[Dict[str, Any]]:
+    if business_ids is not None and not business_ids:
+        return []
     conn = get_db_connection()
     try:
         query = """
@@ -803,6 +931,9 @@ def get_businesses(
             WHERE 1=1
         """
         params: List[Any] = []
+        if business_ids is not None:
+            query += " AND b.id IN (" + ",".join("?" for _ in business_ids) + ")"
+            params.extend(business_ids)
         if industry_id:
             query += " AND b.industry_id = ?"
             params.append(industry_id)
@@ -813,6 +944,8 @@ def get_businesses(
             like = f"%{search.strip()}%"
             query += " AND (b.name LIKE ? OR b.domain LIKE ? OR b.category LIKE ? OR i.name LIKE ? OR l.city LIKE ?)"
             params.extend([like, like, like, like, like])
+        query += " AND (lower(i.name) NOT LIKE '%solar%' OR b.category = 'Solar manufacturer candidate' OR b.is_manual = 1 OR b.is_demo = 1)"
+        query += " AND (b.is_manual = 1 OR b.normalized_domain IS NULL OR b.normalized_domain NOT IN ('flipkart.com', 'amazon.in', 'amazon.com', 'exportersindia.com', 'enfsolar.com'))"
         query += " ORDER BY b.last_collected_at DESC, b.id DESC LIMIT ?"
         params.append(limit)
         rows = conn.execute(query, tuple(params)).fetchall()
@@ -865,7 +998,13 @@ async def collect_business_snapshot(business_id: int, keyword_override: Optional
     if not biz:
         raise ValueError("Business not found")
 
-    query = (keyword_override or "").strip() or f"best {biz['industry_name'].split('&')[0].strip()} in {biz['city']}"
+    with get_db_connection() as lookup:
+        previous = lookup.execute(
+            "SELECT query FROM serp_snapshots WHERE business_id = ? ORDER BY observed_at DESC, id DESC LIMIT 1",
+            (business_id,),
+        ).fetchone()
+    query = ((keyword_override or "").strip() or (previous["query"] if previous else None)
+             or f"best {biz['industry_name'].split('&')[0].strip()} in {biz['city']}")
     serp_res = await execute_serp_search(
         query=query,
         industry_slug=biz["industry_slug"],
@@ -901,8 +1040,8 @@ async def collect_business_snapshot(business_id: int, keyword_override: Optional
             """INSERT INTO collection_jobs
                (job_type, industry_id, location_id, business_id, query_text, provider, is_demo,
                 status, items_found, deduplicated_count, started_at, completed_at, created_at)
-               VALUES ('snapshot_refresh', ?, ?, ?, ?, ?, ?, 'completed', 1, 0, ?, ?, ?)""",
-            (biz["industry_id"], biz["location_id"], business_id, query, provider, is_demo, now, now, now),
+               VALUES ('snapshot_refresh', ?, ?, ?, ?, ?, ?, 'completed', ?, 0, ?, ?, ?)""",
+            (biz["industry_id"], biz["location_id"], business_id, query, provider, is_demo, int(bool(matched_item)), now, now, now),
         )
         job_id = c.lastrowid
 

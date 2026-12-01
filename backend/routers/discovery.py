@@ -62,7 +62,7 @@ async def list_locations():
 async def run_discovery(request: DiscoveryRequest):
     try:
         result = await discover_businesses(request)
-        if result["errors"] and not result["businesses"]:
+        if result["errors"] and not result["collection_job_ids"]:
             raise HTTPException(status_code=502, detail="; ".join(result["errors"]))
         return result
     except HTTPException:

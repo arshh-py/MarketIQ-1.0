@@ -173,4 +173,4 @@ class ScheduledMarketIQJobCreate(BaseModel):
     industry: str = Field(..., min_length=1)
     location: str = Field(..., min_length=1)
     search_terms: Optional[str] = None
-    frequency: str = Field(default="weekly", pattern="^(daily|weekly|monthly)$")
+    frequency: str = Field(default="five_hours", pattern="^(five_hours|daily|weekly|monthly)$")

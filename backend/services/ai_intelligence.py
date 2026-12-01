@@ -1,7 +1,6 @@
 """
 Layer 3: AI Business Intelligence.
-Integrates configurable external LLM APIs (OpenAI-compatible, Gemini, Anthropic, Ollama)
-and provides a transparent Demo Evidence Analyzer when no external LLM key is configured.
+Integrates configurable external LLM APIs (OpenAI-compatible, Gemini, Anthropic, Ollama).
 Strictly separates Verified Facts, Statistical Findings, AI Interpretations, and
 Uncertain Predictions, linking recommendations to underlying observation IDs.
 """
@@ -250,6 +249,62 @@ def _parse_llm_json(raw_text: str) -> Dict[str, Any]:
     return data
 
 
+def _scrapingdog_assistant_text(payload: Any) -> str:
+    if not isinstance(payload, dict) or not isinstance(payload.get("conversation"), list):
+        raise AIProviderError("Scrapingdog AI returned an invalid conversation response")
+    assistants = [m for m in payload["conversation"] if isinstance(m, dict) and m.get("role") == "assistant"]
+    if not assistants:
+        raise AIProviderError("Scrapingdog AI returned no assistant response")
+    content = assistants[-1].get("content")
+    if isinstance(content, str):
+        text = content
+    elif isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict):
+                if isinstance(block.get("text"), str):
+                    parts.append(block["text"])
+                if isinstance(block.get("items"), list):
+                    parts.extend(str(item) for item in block["items"] if isinstance(item, str))
+        text = "\n".join(parts)
+    else:
+        text = ""
+    if not text.strip():
+        raise AIProviderError("Scrapingdog AI returned an empty answer")
+    return text
+
+
+def _google_ai_mode_analysis(payload: Any) -> Dict[str, Any]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("text_blocks"), list):
+        raise AIProviderError("Scrapingdog Google AI returned an invalid response")
+    parts = []
+    for block in payload["text_blocks"]:
+        if not isinstance(block, dict):
+            continue
+        text = block.get("snippet") or block.get("text")
+        if isinstance(text, str) and text.strip():
+            parts.append(text.strip())
+        for item in block.get("items", []):
+            if isinstance(item, dict):
+                text = item.get("snippet") or item.get("text")
+                if isinstance(text, str) and text.strip():
+                    parts.append("• " + text.strip())
+    if not parts:
+        raise AIProviderError("Scrapingdog Google AI returned no answer; try again")
+    sources = []
+    for reference in payload.get("references", []):
+        if isinstance(reference, dict):
+            link = reference.get("link") or ""
+            if isinstance(link, str) and link.startswith(("https://", "http://")):
+                sources.append({"title": reference.get("title") or link, "url": link})
+    return {"verified_facts": [], "statistical_findings": [],
+            "ai_interpretations": [{"interpretation": "\n\n".join(parts),
+                "basis": "Google AI Mode via Scrapingdog; may incorporate external web sources. Check all claims against cited sources and stored observations.",
+                "sources": sources[:12]}], "uncertain_predictions": [], "recommendations": [], "competitor_comparison": {}}
+
+
 async def _call_external_llm(ctx: Dict[str, Any]) -> Dict[str, Any]:
     system_prompt = (
         "You are MarketIQ's evidence-based business intelligence analyst. "
@@ -265,6 +320,32 @@ async def _call_external_llm(ctx: Dict[str, Any]) -> Dict[str, Any]:
     provider = settings.llm_provider
 
     async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+        if provider == "scrapingdog":
+            compact = {**ctx, "serp_rankings": ctx["serp_rankings"][:4], "prices": ctx["prices"][:3],
+                       "reviews": ctx["reviews"][:2], "competitor_comparison": ctx["competitor_comparison"][:3],
+                       "outliers": ctx["outliers"][:3]}
+            prompt = ("Analyze the market position, competitors, strengths, risks and opportunities of the following brand. "
+                      "Distinguish supplied observations from external claims and cite sources. "
+                      "Missing observations do not mean zero visibility, no reviews, zero market share, or that the business is new. "
+                      "Do not infer a physical location, operations, ownership, prices, ratings, or market share without evidence; "
+                      "treat the provided business name as an unverified search candidate and state uncertainty. "
+                      "Evidence: " + json.dumps(compact, ensure_ascii=True, separators=(",", ":")))
+            try:
+                country = (ctx.get("business", {}).get("country_code") or "in").lower()
+                resp = await client.post("https://api.scrapingdog.com/google/ai_mode", json={"api_key": settings.scrapingdog_api_key, "query": prompt, "country": country, "language": "en"}, timeout=90.0)
+            except httpx.TimeoutException as exc:
+                raise AIProviderError("Scrapingdog AI request timed out") from exc
+            except httpx.HTTPError as exc:
+                raise AIProviderError("Scrapingdog AI request failed; check connectivity") from exc
+            if resp.status_code != 200:
+                raise AIProviderError(f"Scrapingdog AI returned HTTP {resp.status_code}; check plan access, credits and key")
+            try:
+                payload = resp.json()
+                parsed = _google_ai_mode_analysis(payload)
+            except ValueError as exc:
+                raise AIProviderError("Scrapingdog AI returned invalid JSON") from exc
+            return {"parsed": parsed, "raw": json.dumps(payload, ensure_ascii=False), "model": "Google AI Mode via Scrapingdog (model unspecified)"}
+
         if provider in {"openai", "ollama"}:
             headers = {"Content-Type": "application/json"}
             if settings.llm_api_key:
@@ -330,17 +411,16 @@ async def generate_ai_intelligence(
     focus_question: Optional[str] = None,
 ) -> Dict[str, Any]:
     ctx = _build_evidence_context(business_id, focus_question)
-    is_demo = 1 if settings.is_llm_demo else 0
-    provider = "demo_rule_engine" if is_demo else settings.llm_provider
-    model = "deterministic-evidence-v1" if is_demo else settings.llm_model
-    raw_response = None
-
-    if is_demo:
-        parsed = _demo_evidence_analysis(ctx)
-    else:
-        llm_out = await _call_external_llm(ctx)
-        parsed = llm_out["parsed"]
-        raw_response = llm_out["raw"]
+    if settings.is_llm_demo:
+        raise AIProviderError(
+            "AI analysis is unavailable: configure an external LLM provider and API key, and set DEMO_MODE=false."
+        )
+    is_demo = 0
+    provider = settings.llm_provider
+    llm_out = await _call_external_llm(ctx)
+    model = llm_out.get("model", settings.llm_model)
+    parsed = llm_out["parsed"]
+    raw_response = llm_out["raw"]
 
     now = utc_now_iso()
     conn = get_db_connection()

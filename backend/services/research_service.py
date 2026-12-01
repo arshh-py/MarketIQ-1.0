@@ -8,6 +8,7 @@ that general academic research proves a local city-specific trend without suppor
 from __future__ import annotations
 
 import json
+import html
 import logging
 import re
 from typing import Any, Dict, List, Optional
@@ -44,7 +45,44 @@ def _build_research_query(biz: Dict[str, Any], override_query: Optional[str]) ->
     if override_query and override_query.strip():
         return override_query.strip()
     ind = biz["industry_name"].split("&")[0].strip().lower()
-    return f"{ind} local search visibility customer reviews pricing competition"
+    if any(term in ind for term in ("healthcare", "hospital", "clinic")):
+        return "hospital patient reviews quality healthcare"
+    if "solar" in ind:
+        return "solar photovoltaic panel performance manufacturing"
+    return f"{ind} online reviews customer choice quality"
+
+
+async def _search_crossref(query: str, max_papers: int) -> List[Dict[str, Any]]:
+    """Use Crossref's public metadata as a fallback when another index is unavailable."""
+    try:
+        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+            resp = await client.get("https://api.crossref.org/works", params={"query.bibliographic": query, "rows": max_papers}, headers={"User-Agent": "MarketIQ/1.0"})
+        if resp.status_code != 200:
+            raise ResearchProviderError(f"Crossref API returned HTTP {resp.status_code}")
+        items = resp.json().get("message", {}).get("items")
+        if not isinstance(items, list):
+            raise ResearchProviderError("Crossref response missing works")
+    except (httpx.HTTPError, ValueError) as exc:
+        raise ResearchProviderError("Crossref research service is unavailable") from exc
+    papers = []
+    for item in items:
+        doi = item.get("DOI")
+        titles = item.get("title") or []
+        if not doi or not titles:
+            continue
+        date = item.get("published") or item.get("published-print") or item.get("created") or {}
+        date_parts = date.get("date-parts") or [[]]
+        authors = [" ".join(filter(None, [a.get("given"), a.get("family")])) for a in item.get("author", [])][:8]
+        abstract = item.get("abstract")
+        if abstract:
+            abstract = html.unescape(re.sub(r"<[^>]+>", " ", abstract))
+            abstract = re.sub(r"\s+", " ", abstract).strip()
+        papers.append({"external_id": doi, "source_api": "crossref", "title": titles[0], "authors": authors,
+                       "publication_year": date_parts[0][0] if date_parts[0] else None,
+                       "venue": (item.get("container-title") or [None])[0], "doi": f"https://doi.org/{doi}",
+                       "url": item.get("URL") or f"https://doi.org/{doi}", "abstract": abstract,
+                       "citation_count": item.get("is-referenced-by-count"), "concepts": []})
+    return papers
 
 
 async def _search_openalex(query: str, max_papers: int) -> List[Dict[str, Any]]:
@@ -229,10 +267,26 @@ async def discover_research_for_business(
     search_query = _build_research_query(biz, query)
     provider = (provider_override or settings.research_provider or "openalex").lower()
 
-    if provider == "semantic_scholar":
-        papers = await _search_semantic_scholar(search_query, max_papers)
-    else:
-        papers = await _search_openalex(search_query, max_papers)
+    providers = {"openalex": _search_openalex, "semantic_scholar": _search_semantic_scholar, "crossref": _search_crossref}
+    if provider not in providers:
+        raise ResearchProviderError("Unsupported academic source")
+    fallback_reason = None
+    try:
+        papers = await providers[provider](search_query, max_papers)
+    except (ResearchProviderError, httpx.HTTPError) as exc:
+        if provider == "crossref":
+            raise ResearchProviderError(str(exc)) from exc
+        fallback_reason = f"{provider} unavailable; Crossref was used instead."
+        try:
+            papers = await _search_crossref(search_query, max_papers)
+        except ResearchProviderError as fallback_exc:
+            raise ResearchProviderError(f"Academic sources are unavailable ({exc}; {fallback_exc})") from fallback_exc
+        provider = "crossref"
+
+    if not papers:
+        return {"business_id": business_id, "business_name": biz["name"], "query": search_query,
+                "provider": provider, "papers_found": 0, "findings": get_research_for_business(business_id),
+                "warning": "No new papers found; previous findings are retained."}
 
     now = utc_now_iso()
     conn = get_db_connection()
@@ -329,6 +383,7 @@ async def discover_research_for_business(
         "provider": provider,
         "papers_found": len(stored_findings),
         "findings": stored_findings,
+        "warning": fallback_reason,
     }
 
 

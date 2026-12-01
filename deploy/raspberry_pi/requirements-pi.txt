@@ -1,5 +1,5 @@
 # Minimal dependencies tuned for Raspberry Pi Zero 2 W (512 MB RAM)
-# Avoids heavy desktop/ML/Google discovery packages to keep idle RSS < 85 MB.
+# Dependencies required by the current backend, including legacy imports.
 fastapi>=0.115.0
 uvicorn>=0.30.0
 pydantic>=2.7.0
@@ -8,7 +8,7 @@ aiohttp>=3.10.0
 APScheduler>=3.10.4
 python-dotenv>=1.0.1
 python-dateutil>=2.9.0.post0
-# Optional only if you use Google Search Console OAuth on Pi:
-# google-auth>=2.29.0
-# google-auth-oauthlib>=1.2.0
-# google-api-python-client>=2.125.0
+numpy>=1.26.4
+google-auth>=2.29.0
+google-auth-oauthlib>=1.2.0
+google-api-python-client>=2.125.0

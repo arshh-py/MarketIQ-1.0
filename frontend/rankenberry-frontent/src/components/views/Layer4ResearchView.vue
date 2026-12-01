@@ -20,12 +20,13 @@
             <select v-model="provider">
               <option value="openalex">OpenAlex (Open API)</option>
               <option value="semantic_scholar">Semantic Scholar</option>
+              <option value="crossref">Crossref</option>
             </select>
           </div>
         </div>
         <div class="column is-3">
           <label class="label is-small">&nbsp;</label>
-          <button type="submit" class="button is-primary is-small is-fullwidth" :class="{ 'is-loading': searching }">
+          <button type="submit" class="button is-primary is-small is-fullwidth" :disabled="searching" :class="{ 'is-loading': searching }">
             Search Real Scholarly Papers
           </button>
         </div>
@@ -33,11 +34,13 @@
     </div>
 
     <div v-if="loading" class="notification is-info is-light">Loading scholarly findings...</div>
+    <div v-if="searching" class="notification is-info is-light" role="status">Searching academic sources. If the selected source is unavailable, Crossref will be tried.</div>
     <div v-if="error" class="notification is-danger is-light">{{ error }}</div>
+    <div v-if="notice" class="notification is-warning is-light">{{ notice }}</div>
 
-    <div v-if="!loading && !findings.length" class="mq-empty">
+    <div v-if="!loading && !searching && !error && !findings.length" class="mq-empty">
       <p class="mb-3">
-        No academic papers fetched yet for this business. MarketIQ queries live OpenAlex / Semantic Scholar APIs and never fabricates citations.
+        No academic papers fetched yet for this business. MarketIQ searches scholarly sources and never fabricates citations.
       </p>
       <button @click="discoverPapers" class="button is-primary is-small" :class="{ 'is-loading': searching }">
         Fetch Academic Research Now
@@ -64,25 +67,25 @@
         </a>
       </div>
 
-      <p v-if="f.abstract" class="is-size-7 mb-3" style="color: #334155;">
+      <p v-if="f.abstract" class="is-size-7 mb-3">
         <strong>Abstract:</strong> {{ f.abstract }}
       </p>
 
       <div class="columns is-size-7">
         <div class="column is-4">
-          <div class="p-3" style="background: #f8fafc; border-radius: 8px;">
+          <div class="p-3 mq-research-note">
             <strong>Extracted Finding</strong>
             <p class="mt-1">{{ f.extracted_finding }}</p>
           </div>
         </div>
         <div class="column is-4">
-          <div class="p-3" style="background: #fffbeb; border-radius: 8px;">
+          <div class="p-3 mq-research-note">
             <strong>Comparison with MarketIQ Observations</strong>
             <p class="mt-1">{{ f.marketiq_comparison }}</p>
           </div>
         </div>
         <div class="column is-4">
-          <div class="p-3" style="background: #ecfdf5; border-radius: 8px;">
+          <div class="p-3 mq-research-note">
             <strong>Evidence-Backed Recommendation</strong>
             <p class="mt-1">{{ f.evidence_recommendation }}</p>
           </div>
@@ -111,6 +114,7 @@ const provider = ref('openalex')
 const loading = ref(true)
 const searching = ref(false)
 const error = ref(null)
+const notice = ref('')
 
 const load = async () => {
   loading.value = true
@@ -124,6 +128,9 @@ const load = async () => {
     }
     await store.fetchBusinessProfile(targetId)
     findings.value = await store.fetchResearchIntelligence(targetId)
+    if (!findings.value.length && String(store.selectedBusiness?.id) === String(targetId)) {
+      await discoverPapers(targetId)
+    }
   } catch (err) {
     error.value = err.response?.data?.detail || err.message
   } finally {
@@ -131,17 +138,22 @@ const load = async () => {
   }
 }
 
-const discoverPapers = async () => {
-  if (!store.selectedBusiness?.id) return
+const discoverPapers = async (businessId = store.selectedBusiness?.id) => {
+  if (typeof businessId !== 'string' && typeof businessId !== 'number') businessId = store.selectedBusiness?.id
+  if (!businessId) return
   searching.value = true
   error.value = null
+  notice.value = ''
   try {
-    const res = await store.discoverResearch(store.selectedBusiness.id, {
+    const res = await store.discoverResearch(businessId, {
       query: query.value || null,
       provider: provider.value,
       max_papers: 5,
     })
-    findings.value = res.findings
+    if (String(store.selectedBusiness?.id) === String(businessId)) {
+      findings.value = res.findings
+      notice.value = res.warning || (res.papers_found === 0 ? 'No new papers found. Try a broader query.' : '')
+    }
   } catch (err) {
     error.value = err.response?.data?.detail || err.message
   } finally {

@@ -2,7 +2,7 @@
   <div>
     <DemoBanner
       :isDemo="currentAnalysis?.is_demo || store.isLlmDemo"
-      message="AI Intelligence is running in DEMO / Rule-Based Evidence mode because no external LLM API key is configured. Configure OPENAI_API_KEY, GEMINI_API_KEY, or ANTHROPIC_API_KEY in .env for live LLM synthesis."
+      message="AI Intelligence is unavailable. Configure Scrapingdog or another supported AI provider in backend/.env and set DEMO_MODE=false."
     />
     <BusinessSelectorBar :business="store.selectedBusiness" :businesses="store.businesses" layerRoute="ai" />
 
@@ -17,19 +17,21 @@
           />
         </div>
         <div class="column is-3">
-          <button type="submit" class="button is-primary is-fullwidth" :class="{ 'is-loading': generating }">
+          <button type="submit" class="button is-primary is-fullwidth" :disabled="generating" :class="{ 'is-loading': generating }">
             Generate AI Intelligence
           </button>
         </div>
       </form>
     </div>
 
+    <div v-if="generating" class="notification is-info is-light" role="status">Generating the AI report from live sources. This can take up to 90 seconds.</div>
+
     <div v-if="loading" class="notification is-info is-light">Loading AI intelligence reports...</div>
     <div v-else-if="error" class="notification is-danger is-light">{{ error }}</div>
 
     <div v-else-if="!analyses.length" class="mq-empty">
       <p class="mb-3">No AI intelligence report generated yet for this business.</p>
-      <button @click="runAnalysis" class="button is-primary" :class="{ 'is-loading': generating }">
+      <button @click="runAnalysis" class="button is-primary" :disabled="generating" :class="{ 'is-loading': generating }">
         Generate Evidence-Based Report
       </button>
     </div>
@@ -52,9 +54,9 @@
       </div>
 
       <div class="columns is-multiline">
-        <div class="column is-6">
+        <div v-if="currentAnalysis.verified_facts?.length" class="column is-6">
           <div class="mq-card" style="border-left: 4px solid #059669; height: 100%;">
-            <span class="mq-badge mq-badge-live mb-2">1. Verified Facts (Stored Observations)</span>
+            <span class="mq-badge mq-badge-live mb-2">1. AI summary of observations — verify sources</span>
             <ul class="ml-4 is-size-7" style="list-style: disc;">
               <li v-for="(item, i) in currentAnalysis.verified_facts" :key="i" class="mb-2">
                 {{ item.statement }}
@@ -66,7 +68,7 @@
           </div>
         </div>
 
-        <div class="column is-6">
+        <div v-if="currentAnalysis.statistical_findings?.length" class="column is-6">
           <div class="mq-card" style="border-left: 4px solid #2563eb; height: 100%;">
             <span class="mq-badge mq-badge-info mb-2">2. Statistical Findings (Layer 2)</span>
             <ul class="ml-4 is-size-7" style="list-style: disc;">
@@ -77,19 +79,20 @@
           </div>
         </div>
 
-        <div class="column is-6">
+        <div v-if="currentAnalysis.ai_interpretations?.length" class="column" :class="currentAnalysis.verified_facts?.length ? 'is-6' : 'is-12'">
           <div class="mq-card" style="border-left: 4px solid #7c3aed; height: 100%;">
             <span class="mq-badge mq-badge-purple mb-2">3. AI Interpretations</span>
             <ul class="ml-4 is-size-7" style="list-style: disc;">
               <li v-for="(item, i) in currentAnalysis.ai_interpretations" :key="i" class="mb-2">
-                {{ item.interpretation }}
+                <span style="white-space: pre-wrap">{{ item.interpretation }}</span>
                 <div v-if="item.basis" class="has-text-grey">Basis: {{ item.basis }}</div>
+                <div v-if="item.sources?.length" class="mt-2"><strong>Provider references:</strong><ul><li v-for="source in item.sources" :key="source.url"><a :href="source.url" target="_blank" rel="noopener noreferrer">{{ source.title }} ↗</a></li></ul></div>
               </li>
             </ul>
           </div>
         </div>
 
-        <div class="column is-6">
+        <div v-if="currentAnalysis.uncertain_predictions?.length" class="column is-6">
           <div class="mq-card" style="border-left: 4px solid #d97706; height: 100%;">
             <span class="mq-badge mq-badge-demo mb-2">4. Uncertain Predictions</span>
             <ul class="ml-4 is-size-7" style="list-style: disc;">
@@ -101,7 +104,7 @@
           </div>
         </div>
 
-        <div class="column is-12">
+        <div v-if="currentAnalysis.recommendations?.length" class="column is-12">
           <div class="mq-card">
             <h3 class="title is-5 mb-3">Evidence-Linked Recommendations</h3>
             <div v-for="(rec, i) in currentAnalysis.recommendations" :key="i" class="mb-3 pb-3" style="border-bottom: 1px solid #f1f5f9;">
@@ -156,6 +159,9 @@ const load = async () => {
     await store.fetchBusinessProfile(targetId)
     analyses.value = await store.fetchAIAnalyses(targetId)
     selectedIndex.value = 0
+    if (!analyses.value.length && String(store.selectedBusiness?.id) === String(targetId)) {
+      await runAnalysis(targetId)
+    }
   } catch (err) {
     error.value = err.response?.data?.detail || err.message
   } finally {
@@ -163,14 +169,18 @@ const load = async () => {
   }
 }
 
-const runAnalysis = async () => {
-  if (!store.selectedBusiness?.id) return
+const runAnalysis = async (businessId = store.selectedBusiness?.id) => {
+  // Click events can also invoke this handler directly.
+  if (typeof businessId !== 'string' && typeof businessId !== 'number') businessId = store.selectedBusiness?.id
+  if (!businessId) return
   generating.value = true
   error.value = null
   try {
-    const created = await store.generateAIAnalysis(store.selectedBusiness.id, focusQuestion.value || null)
-    analyses.value = [created, ...analyses.value]
-    selectedIndex.value = 0
+    const created = await store.generateAIAnalysis(businessId, focusQuestion.value || null)
+    if (String(store.selectedBusiness?.id) === String(businessId)) {
+      analyses.value = [created, ...analyses.value]
+      selectedIndex.value = 0
+    }
   } catch (err) {
     error.value = err.response?.data?.detail || err.message
   } finally {

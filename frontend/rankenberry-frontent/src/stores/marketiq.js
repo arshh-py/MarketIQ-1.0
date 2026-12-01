@@ -3,7 +3,7 @@ import axios from 'axios'
 
 const API_URL =
   import.meta.env.VITE_API_URL ||
-  (window.location.port === '5173' ? 'http://localhost:5001/api' : '/api')
+  '/api'
 
 export const useMarketIQStore = defineStore('marketiq', {
   state: () => ({
@@ -17,6 +17,7 @@ export const useMarketIQStore = defineStore('marketiq', {
     jobs: [],
     dataSources: [],
     schedules: [],
+    device: null,
     loading: false,
     error: null,
   }),
@@ -30,6 +31,18 @@ export const useMarketIQStore = defineStore('marketiq', {
     async fetchSettings() {
       const { data } = await axios.get(`${API_URL}/settings`)
       this.settingsSummary = data
+      return data
+    },
+
+    async fetchDevice() {
+      const { data } = await axios.get(`${API_URL}/device`)
+      this.device = data
+      return data
+    },
+
+    async setCollectionService(enabled) {
+      const { data } = await axios.post(`${API_URL}/device/collection-service`, { enabled })
+      this.device = data
       return data
     },
 

@@ -18,6 +18,7 @@
               </span>
             </div>
             <ul class="is-size-7">
+              <li>Scrapingdog Key: {{ settings.serp.scrapingdog_configured ? 'Configured' : 'Not set' }}</li>
               <li>SpaceSERP Key: {{ settings.serp.spaceserp_configured ? 'Configured' : 'Not set' }}</li>
               <li>Serper Key: {{ settings.serp.serper_configured ? 'Configured' : 'Not set' }}</li>
               <li>SerpApi Key: {{ settings.serp.serpapi_configured ? 'Configured' : 'Not set' }}</li>
@@ -31,13 +32,13 @@
             <div class="is-flex is-justify-content-space-between is-align-items-center mb-2">
               <strong>AI / LLM Intelligence</strong>
               <span class="mq-badge" :class="settings.llm.is_demo ? 'mq-badge-demo' : 'mq-badge-live'">
-                {{ settings.llm.is_demo ? 'DEMO ANALYZER' : settings.llm.provider }}
+                {{ settings.llm.is_demo ? 'UNAVAILABLE' : settings.llm.provider }}
               </span>
             </div>
             <ul class="is-size-7">
               <li>Configured Provider: {{ settings.llm.configured_provider }}</li>
               <li>Model: {{ settings.llm.model }}</li>
-              <li>API Key: {{ settings.llm.api_key_configured ? 'Configured' : 'Not set (using Demo Rule Engine)' }}</li>
+              <li>API Key: {{ settings.llm.api_key_configured ? 'Configured' : 'Not set' }}</li>
             </ul>
           </div>
         </div>

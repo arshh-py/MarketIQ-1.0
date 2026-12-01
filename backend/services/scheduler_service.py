@@ -22,6 +22,8 @@ scheduler = AsyncIOScheduler()
 
 def calculate_next_run(frequency: str, from_time: Optional[datetime] = None) -> datetime:
     base = from_time or datetime.now(timezone.utc)
+    if frequency == "five_hours":
+        return base + timedelta(hours=5)
     if frequency == "daily":
         return base + timedelta(days=1)
     if frequency == "weekly":
@@ -50,32 +52,38 @@ async def run_scheduled_marketiq_job(job_id: int) -> None:
             industry=row["industry_slug"],
             location=row["location_name"],
             search_terms=row["search_terms"],
-            max_queries=2,
+            max_queries=5,
             seed_demo_history=False,
         )
     finally:
         conn.close()
 
+    successful = False
     try:
-        await discover_businesses(req)
+        result = await discover_businesses(req)
+        successful = not result.get("errors")
+        if not successful:
+            logger.warning("Scheduled MarketIQ job %s completed with collection errors", job_id)
+    except Exception as exc:
+        logger.error(f"Scheduled MarketIQ job {job_id} failed: {exc}")
+    finally:
         now = datetime.now(timezone.utc)
         next_run = calculate_next_run(row["frequency"], now)
         with get_db_connection() as upd:
-            upd.execute(
-                "UPDATE scheduled_marketiq_jobs SET last_run = ?, next_run = ? WHERE id = ?",
-                (now.isoformat(), next_run.isoformat(), job_id),
+            cursor = upd.execute(
+                "UPDATE scheduled_marketiq_jobs SET last_run = CASE WHEN ? THEN ? ELSE last_run END, next_run = ? WHERE id = ? AND active = 1",
+                (int(successful), now.isoformat(), next_run.isoformat(), job_id),
             )
             upd.commit()
-        scheduler.add_job(
-            run_scheduled_marketiq_job,
-            "date",
-            run_date=next_run,
-            args=[job_id],
-            id=f"marketiq_job_{job_id}",
-            replace_existing=True,
-        )
-    except Exception as exc:
-        logger.error(f"Scheduled MarketIQ job {job_id} failed: {exc}")
+        if cursor.rowcount:
+            scheduler.add_job(
+                run_scheduled_marketiq_job,
+                "date",
+                run_date=next_run,
+                args=[job_id],
+                id=f"marketiq_job_{job_id}",
+                replace_existing=True,
+            )
 
 
 def start_scheduler() -> None:
@@ -90,7 +98,9 @@ def start_scheduler() -> None:
                 if next_dt.tzinfo is None:
                     next_dt = next_dt.replace(tzinfo=timezone.utc)
                 if next_dt < now:
-                    next_dt = calculate_next_run(row["frequency"], now)
+                    # Run one catch-up collection after an offline period.
+                    next_dt = now + timedelta(seconds=5)
+                    conn.execute("UPDATE scheduled_marketiq_jobs SET next_run = ? WHERE id = ?", (next_dt.isoformat(), row["id"]))
                 scheduler.add_job(
                     run_scheduled_marketiq_job,
                     "date",
@@ -99,6 +109,7 @@ def start_scheduler() -> None:
                     id=f"marketiq_job_{row['id']}",
                     replace_existing=True,
                 )
+            conn.commit()
         except Exception as exc:
             logger.warning(f"Could not restore MarketIQ scheduled jobs: {exc}")
         finally:

@@ -9,6 +9,7 @@
       <div class="column is-12">
         <div class="mq-card">
           <h3 class="title is-5 mb-3">Schedule Recurring Discovery</h3>
+          <p class="is-size-7 has-text-grey mb-3">The Pi or laptop must remain powered on with MarketIQ running. Each run can use up to five SERP API requests; AI reports are generated separately.</p>
           <form @submit.prevent="addSchedule" class="columns is-vcentered is-multiline">
             <div class="column is-3">
               <input v-model="schedForm.industry" list="sched-ind" class="input is-small" placeholder="Industry" required />
@@ -28,6 +29,7 @@
             <div class="column is-2">
               <div class="select is-small is-fullwidth">
                 <select v-model="schedForm.frequency">
+                  <option value="five_hours">Every 5 hours</option>
                   <option value="daily">Daily</option>
                   <option value="weekly">Weekly</option>
                   <option value="monthly">Monthly</option>
@@ -38,6 +40,7 @@
               <button type="submit" class="button is-primary is-small is-fullwidth">Schedule Job</button>
             </div>
           </form>
+          <p v-if="scheduleStatus" class="is-size-7 mb-3">{{ scheduleStatus }}</p>
 
           <div v-if="store.schedules.length" class="table-container mt-3">
             <table class="table is-fullwidth is-size-7">
@@ -132,13 +135,14 @@ const store = useMarketIQStore()
 const loading = ref(true)
 const statusFilter = ref('')
 const schedForm = ref({
-  industry: 'Restaurants & Dining',
+  industry: 'Solar Energy',
   location: 'Jaipur, India',
   search_terms: '',
-  frequency: 'weekly',
+  frequency: 'five_hours',
 })
 
 const formatDate = (iso) => (iso ? new Date(iso).toLocaleString() : '—')
+const scheduleStatus = ref('')
 
 const loadJobs = async () => {
   loading.value = true
@@ -150,7 +154,12 @@ const loadJobs = async () => {
 }
 
 const addSchedule = async () => {
-  await store.createSchedule(schedForm.value)
+  try {
+    const created = await store.createSchedule(schedForm.value)
+    scheduleStatus.value = `Scheduled. Next run: ${formatDate(created.next_run)}.`
+  } catch (err) {
+    scheduleStatus.value = `Could not schedule: ${err.response?.data?.detail || err.message}`
+  }
 }
 
 onMounted(async () => {

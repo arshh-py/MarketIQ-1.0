@@ -5,7 +5,7 @@
         <div class="is-flex is-align-items-center" style="gap: 0.75rem; flex-wrap: wrap;">
           <h2 class="title is-4 mb-0">{{ business?.name || 'Select a Business' }}</h2>
           <span v-if="business" class="mq-badge" :class="business.is_demo ? 'mq-badge-demo' : 'mq-badge-live'">
-            {{ business.is_demo ? 'DEMO DATA' : 'LIVE / VERIFIED' }}
+            {{ business.is_demo ? 'DEMO DATA' : (business.is_manual ? 'MANUAL ENTRY' : 'LIVE SEARCH CANDIDATE') }}
           </span>
           <span v-if="business" class="mq-badge mq-badge-info">
             {{ business.industry_name }} · {{ business.location_name }}

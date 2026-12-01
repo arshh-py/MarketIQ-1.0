@@ -171,6 +171,17 @@
             </div>
           </div>
         </div>
+
+        <div class="column is-12">
+          <router-link to="/device" class="mq-device-dashboard is-block" style="text-decoration: none;">
+            <div>
+              <span class="mq-badge mq-badge-info">HARDWARE REFERENCE</span>
+              <h3 class="title is-5 mt-3 mb-1">Raspberry Pi Zero 2 W</h3>
+              <p class="is-size-7 mb-0">Explore the proposed Pi workflow and monitor the current backend host.</p>
+            </div>
+            <span class="mq-pi-mark mq-pi-mark-small">π</span>
+          </router-link>
+        </div>
       </div>
     </template>
   </div>
@@ -213,6 +224,7 @@ const renderCoverageChart = () => {
     ],
     {
       margin: { t: 20, r: 20, b: 65, l: 40 },
+      paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', font: { color: '#bac7dd' },
       xaxis: { tickangle: -20 },
       yaxis: { title: 'Businesses', dtick: 1 },
       autosize: true,
@@ -227,12 +239,12 @@ const loadDashboard = async () => {
   try {
     await Promise.all([store.fetchReferenceData(), store.fetchBusinesses()])
     overview.value = await store.fetchOverview()
-    await nextTick()
-    renderCoverageChart()
   } catch (err) {
     error.value = err.response?.data?.detail || err.message
   } finally {
     loading.value = false
+    await nextTick()
+    renderCoverageChart()
   }
 }
 

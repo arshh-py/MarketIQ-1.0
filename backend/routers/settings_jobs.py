@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import shutil
+from pathlib import Path
 from typing import Optional
 
 import httpx
@@ -18,6 +20,32 @@ router = APIRouter(prefix="/api", tags=["settings-and-jobs"])
 logger = logging.getLogger(__name__)
 
 
+def _device_status():
+    """Expose only telemetry this process can honestly observe on its host."""
+    storage = shutil.disk_usage(".")
+    service_running = bool(getattr(scheduler, "running", False) and not getattr(scheduler, "state", 0) == 2)
+    try:
+        board_model = Path('/proc/device-tree/model').read_text(errors='replace').strip('\x00\n ')
+    except OSError:
+        board_model = ''
+    is_pi = 'raspberry pi' in board_model.lower()
+    with get_db_connection() as conn:
+        last_collection = conn.execute("SELECT MAX(completed_at) FROM collection_jobs WHERE status = 'completed' AND is_demo = 0 AND job_type IN ('discovery', 'snapshot_refresh')").fetchone()[0]
+    return {
+        "device_name": board_model if is_pi else "Current backend host",
+        "mode": "raspberry_pi" if is_pi else "local_development",
+        "connection_status": "Online",
+        "last_heartbeat": utc_now_iso(),
+        "last_successful_collection": last_collection,
+        "cpu_usage": None,
+        "ram_usage": None,
+        "storage": {"total_bytes": storage.total, "used_bytes": storage.used, "free_bytes": storage.free},
+        "collection_service_running": service_running,
+        "collection_service_label": "MarketIQ collection scheduler",
+        "telemetry_note": "CPU and RAM require an installed host telemetry agent; unavailable values are not estimated.",
+    }
+
+
 @router.get("/health")
 async def health_check():
     return {
@@ -31,6 +59,26 @@ async def health_check():
 @router.get("/settings")
 async def get_settings_summary():
     return settings.public_summary()
+
+
+@router.get("/device")
+async def get_device_status():
+    return _device_status()
+
+
+@router.post("/device/collection-service")
+async def set_collection_service(payload: dict):
+    """Pause/resume scheduled collection only; this does not control Pi power."""
+    enabled = payload.get("enabled")
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=422, detail="'enabled' must be a boolean")
+    if enabled:
+        scheduler.resume()
+    else:
+        scheduler.pause()
+    status = _device_status()
+    status["message"] = "Collection scheduler resumed" if enabled else "Collection scheduler paused"
+    return status
 
 
 @router.post("/settings/test-connectivity")

@@ -12,13 +12,17 @@
       <div class="mq-nav-section">
         <div class="mq-nav-label">Platform</div>
         <router-link to="/" class="mq-nav-link" exact-active-class="is-active-nav" @click="mobileOpen = false">
-          Dashboard
+          How it works
         </router-link>
+        <router-link to="/overview" class="mq-nav-link" @click="mobileOpen = false">Overview</router-link>
         <router-link to="/discover" class="mq-nav-link" @click="mobileOpen = false">
-          Industry &amp; Location Discovery
+          Explore markets
+        </router-link>
+        <router-link to="/demand-zones" class="mq-nav-link" @click="mobileOpen = false">
+          Demand Zones
         </router-link>
         <router-link to="/businesses" class="mq-nav-link" @click="mobileOpen = false">
-          Discovered Businesses
+          Brands &amp; businesses
         </router-link>
       </div>
 
@@ -42,6 +46,9 @@
         <div class="mq-nav-label">Operations</div>
         <router-link to="/history" class="mq-nav-link" @click="mobileOpen = false">
           Collection History
+        </router-link>
+        <router-link to="/device" class="mq-nav-link" @click="mobileOpen = false">
+          Raspberry Pi Device
         </router-link>
         <router-link to="/settings" class="mq-nav-link" @click="mobileOpen = false">
           API Settings
@@ -72,14 +79,14 @@
             SERP: {{ store.isSerpDemo ? 'DEMO MODE' : store.settingsSummary?.serp?.provider }}
           </span>
           <span class="mq-badge" :class="store.isLlmDemo ? 'mq-badge-demo' : 'mq-badge-live'">
-            AI: {{ store.isLlmDemo ? 'DEMO ANALYZER' : store.settingsSummary?.llm?.provider }}
+            AI: {{ store.isLlmDemo ? 'UNAVAILABLE' : store.settingsSummary?.llm?.provider }}
           </span>
           <span class="mq-badge mq-badge-info">Research: OpenAlex</span>
         </div>
       </header>
 
       <main class="mq-content">
-        <router-view />
+        <router-view v-slot="{ Component }"><transition name="mq-page" mode="out-in"><component :is="Component" /></transition></router-view>
       </main>
 
       <footer class="mq-footer">
